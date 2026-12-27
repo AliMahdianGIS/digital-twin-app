@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { Map, NavigationControl, setWorkerUrl } from 'maplibre-gl'
+import { Map, setWorkerUrl } from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
 // MapLibre 6 looks for its worker next to its own file, which breaks once Vite bundles it.
 // Hand Vite the worker file so it is served in dev and copied into the build.
@@ -24,7 +24,6 @@ export default function MapView() {
         [5.08, 52.44],
       ],
     })
-    map.addControl(new NavigationControl({ visualizePitch: true }))
     return () => map.remove()
   }, [])
 

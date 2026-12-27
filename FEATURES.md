@@ -58,7 +58,7 @@ Analysed 2026-12-27 from its public page and JavaScript bundles.
 - Search (`/` key)
 - Camera presets: From above, Tilted, Low, Circle around, Route
 - TV view (automatic touring), hide-interface mode
-- Compass (face north), zoom buttons, Move/Turn mode switch
+- Move/Turn mode switch
 - Quick-start buttons: Ride a train, Follow a plane, See motorway traffic, See Amsterdam
 - Top menu: Plan a journey, Ride along, Disruptions
 - Live counter of vehicles on the map
