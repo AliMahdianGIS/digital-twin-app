@@ -73,5 +73,5 @@ npm run preview    # serve the build locally
 ## Map
 
 - Library: MapLibre GL JS
-- Base map and 3D buildings: OpenFreeMap "liberty" style (`https://tiles.openfreemap.org/styles/liberty`)
+- Base map: OpenFreeMap "positron" style, light and minimal (`https://tiles.openfreemap.org/styles/positron`)
 - Map code: `frontend/src/MapView.tsx`

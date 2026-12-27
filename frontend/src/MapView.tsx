@@ -14,7 +14,7 @@ export default function MapView() {
   useEffect(() => {
     const map = new Map({
       container: container.current!,
-      style: 'https://tiles.openfreemap.org/styles/liberty',
+      style: 'https://tiles.openfreemap.org/styles/positron',
       center: [4.9, 52.372], // Amsterdam (Dam Square)
       zoom: 15,
       pitch: 60,
