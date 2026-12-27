@@ -73,5 +73,7 @@ npm run preview    # serve the build locally
 ## Map
 
 - Library: MapLibre GL JS
-- Base map: OpenFreeMap "positron" style, light and minimal (`https://tiles.openfreemap.org/styles/positron`)
+- Base map, switched with the Realistic / Simple toggle (top right):
+  - Realistic (default): PDOK aerial photo, current high-resolution (`https://service.pdok.nl/hwh/luchtfotorgb/wmts/v1_0/Actueel_orthoHR/EPSG:3857/{z}/{x}/{y}.jpeg`)
+  - Simple: OpenFreeMap "positron" style, light and minimal (`https://tiles.openfreemap.org/styles/positron`)
 - Map code: `frontend/src/MapView.tsx`
