@@ -42,7 +42,7 @@ Analysed 2026-12-27 from its public page and JavaScript bundles.
 
 - 3D buildings (3DBAG), aerial photo ground, BGT streets
 - Track heights (ProRail), roundabouts (NWB), windmills and landmarks (Kadaster TOP10NL)
-- Trees (ANK/RIVM), zebra crossings and give-way signs (OSM)
+- Trees (BGT street trees + ANK/RIVM woodland; details in section 8), zebra crossings and give-way signs (OSM)
 - Parked cars traced from aerial photos (not live)
 - Decorative street lamps and lit windows
 - 3D bridge decks and spans (custom WebGL layers)
@@ -108,3 +108,41 @@ Everything is driven by **how high the sun is**:
 5. **Atmosphere**: sun position, colour blending, street lamps, lit windows, seasons, trees
 6. **Custom WebGL**: instanced vehicles, glowing dots with additive blending, sky shader, bloom
 7. **Polish**: settings panel, English only, dark/light theme, saved settings, touch support
+
+---
+
+## 8. Trees
+
+### How ovnl.app does it (from its `extra-*.js` bundle)
+
+**Data (three sources):**
+1. **Street trees from BGT.** PDOK's BGT vector tiles (`https://api.pdok.nl/lv/bgt/ogc/v1/tiles/WebMercatorQuad/{z}/{y}/{x}?f=mvt`), layer `vegetatieobject` with `plus_type === "boom"`: one point per registered tree. Street lamps come from the same tiles (`paal` / `lichtmast`).
+2. **A prepared binary file of trees with heights** for areas processed ahead of time. A missing height is made up as `7 + 6 × random`, so 7–13 m.
+3. **Woodland from ANK/RIVM.** `/woods/index.json` plus coverage tiles say where there is tree cover; fake trees are scattered there in the browser, with masks so none land on roads or buildings. This fills parks and woods.
+
+**Drawing (one custom WebGL layer, no Three.js):**
+- **Crown model:** a small low-poly tree built in code: 34 leaf cards placed around a sphere plus a 4-sided trunk. The leaf texture is drawn on a 128×128 canvas at runtime, so no image files.
+- **Instancing:** all trees drawn with `drawArraysInstanced`, one call per group, with position, height and a random value per tree.
+- **Two levels of detail:** near trees use the full model; far trees are flat squares facing the camera, using pictures of the tree rendered from several angles at startup.
+- **Limits:** visible from zoom 13.4, at most 40,000 trees at once (fewer on phones), out to about 2.8 km for street trees and 6.5 km for woodland.
+- **Smaller touches:** trees fade in over 700 ms; a `season` value changes the leaf colour; trees on bridge decks are hidden.
+- **Settings:** Trees On/Off switch saved in `localStorage` (`ovnl.trees`); trees appear only in the realistic view.
+
+### Plan for this project
+
+**1. Data**
+- Use **Amsterdam's own tree register** (Gemeente Amsterdam "Bomen", `api.data.amsterdam.nl`): it has real height classes, which BGT lacks. Convert it once into a compact file in `frontend/public/` (or serve it from Django) with position, height and a random value per tree.
+- **BGT `vegetatieobject` tiles** as fallback or extra source where the register has gaps (PDOK, no key).
+- Leave ANK woodland scattering until later: Amsterdam is mostly street and park trees, and this is the most complicated part.
+
+**2. Drawing**
+- Go straight to a **custom WebGL2 layer with instancing** (as ovnl.app does, and as planned in step 6 of section 7), not `fill-extrusion`, which would be thrown away.
+- Start with the near model only: low-poly crown of leaf cards plus a trunk, sized by tree height. Add the far-away pictures later when performance needs them.
+- Same limits: zoom ≥ 13.5, about 40k trees maximum, load only trees for the part of the map in view.
+
+**3. Fitting into the app**
+- `setStyle()` removes custom layers, so add the tree layer again on `style.load`.
+- Show trees only in Realistic mode; add a Trees On/Off switch next to the mode toggle.
+- Later, colour leaves by season through one shader value, tied to the Season setting.
+
+**Order:** (1) data script, (2) instanced tree layer that survives style switches, (3) On/Off switch, (4) far-away versions and season tint, (5) optional woodland.
