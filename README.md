@@ -9,7 +9,7 @@ See [FEATURES.md](FEATURES.md) for the full feature reference.
 
 ```
 backend/    Django 5.2 project (config/ = settings and URLs, core/ = first app)
-frontend/   React + TypeScript + Vite app with MapLibre GL JS
+frontend/   React + TypeScript + Vite + Tailwind CSS app with MapLibre GL JS
 ```
 
 ## Requirements
