@@ -7,7 +7,7 @@ interface Props {
 
 const ButtonGroup = ({ label, children }: Props) => (
   <div
-    className="flex rounded-lg bg-white/90 p-[3px] shadow-[0_1px_4px_rgb(0_0_0/0.25)]"
+    className="flex rounded-lg bg-white/90 p-0.75 shadow-[0_1px_4px_rgb(0_0_0/0.25)]"
     role="group"
     aria-label={label}
   >
