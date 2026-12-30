@@ -58,8 +58,10 @@ void main() {
   float sunlight = 0.5 + 0.5 * dot(normal, normalize(vec3(0.5, 0.5, 0.7)));
   float light = 0.4 + 1.25 * sunlight * sunlight;
   vec3 leaves = mix(u_leaf_colours[kind * 2], u_leaf_colours[kind * 2 + 1], fract(random * 13.0));
-  v_colour = (falls < 0.0 ? vec3(1.0) : leaves * 2.15) * light * fract(surface.w);
-  if (falls == -3.0) v_colour = vec3(mix(0.35, 1.0, leafiness)); // how dark
+  // Choose the shadow's value before the one assignment: overwriting v_colour in an if
+  // makes the branches magenta on older Intel graphics (HD 4000 with Mesa).
+  float brightness = falls == -3.0 ? mix(0.35, 1.0, leafiness) : light * fract(surface.w);
+  v_colour = (falls < 0.0 ? vec3(1.0) : leaves * 2.15) * brightness;
   // The corners of a card come in the order 00, 10, 11, 01.
   int corner_of_card = gl_VertexID & 3;
   v_uv = vec3(corner_of_card == 1 || corner_of_card == 2, corner_of_card >= 2, floor(surface.w));
