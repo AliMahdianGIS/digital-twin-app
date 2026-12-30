@@ -2,6 +2,7 @@ const vertexSource = `#version 300 es
 uniform mat4 u_matrix;
 uniform vec2 u_units_per_metre;
 uniform float u_grow;
+uniform float u_appear;
 in vec3 a_vertex;
 in vec2 a_uv;
 in vec3 a_normal;
@@ -12,12 +13,19 @@ out vec2 v_uv;
 out vec3 v_colour;
 out float v_leaf;
 
+// Each tree starts at its own moment and takes 40% of the animation to grow,
+// shooting slightly past its full size before it settles.
+float appearScale(float random) {
+  float t = clamp((u_appear - random * 0.6) / 0.4, 0.0, 1.0) - 1.0;
+  return 1.0 + t * t * (2.2 * t + 1.2);
+}
+
 void main() {
   // Same random value for a tree every frame, taken from where it stands.
   float random = fract(sin(dot(a_position, vec2(0.129898, 0.78233))) * 43758.5453);
   float angle = random * 6.2831853;
   mat2 turn = mat2(cos(angle), sin(angle), -sin(angle), cos(angle));
-  float height = a_height * 0.2 * u_grow;
+  float height = a_height * 0.2 * u_grow * appearScale(fract(random * 29.0));
   float width = height * mix(0.85, 1.2, fract(random * 7.0));
 
   vec2 ground = a_position + turn * a_vertex.xy * width * u_units_per_metre;

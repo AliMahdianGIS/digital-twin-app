@@ -99,6 +99,7 @@ npm run preview    # serve the build locally
 
 About 300,000 trees from Amsterdam's [tree register](https://api.data.amsterdam.nl/v1/docs/datasets/bomen.html), sized by their registered height class.
 They show in the Realistic view from zoom 13.5; the Trees button turns them on and off, and the choice is remembered.
+They grow out of the ground when they appear and shrink back when turned off, unless the system asks for reduced motion.
 
 - Drawing: `frontend/src/services/trees/` (custom WebGL2 layer)
 - Data: the `Tree` table in PostGIS, sent to the browser by `/api/trees/` in a compact binary form (`backend/core/views.py`)

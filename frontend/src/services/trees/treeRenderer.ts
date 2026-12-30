@@ -21,6 +21,8 @@ export type TreeView = {
   latitude: number
   /** Size of the trees, from 0 to 1 (full height) */
   grow: number
+  /** Progress of the appear animation, from 0 (hidden) to 1 (all full-grown) */
+  appear: number
 }
 
 export type TreeRenderer = ReturnType<typeof createTreeRenderer>
@@ -38,6 +40,7 @@ export function createTreeRenderer(gl: WebGL2RenderingContext, data: TreeData) {
     matrix: gl.getUniformLocation(program, 'u_matrix'),
     unitsPerMetre: gl.getUniformLocation(program, 'u_units_per_metre'),
     grow: gl.getUniformLocation(program, 'u_grow'),
+    appear: gl.getUniformLocation(program, 'u_appear'),
     leaves: gl.getUniformLocation(program, 'u_leaves'),
   }
 
@@ -53,7 +56,7 @@ export function createTreeRenderer(gl: WebGL2RenderingContext, data: TreeData) {
   }
 
   return {
-    draw({ mapMatrix, latitude, grow }: TreeView) {
+    draw({ mapMatrix, latitude, grow, appear }: TreeView) {
       const [, , areaWidth, areaHeight] = data.area
       const mercatorPerMetre = mercatorPerMetreAt(latitude)
       const matrix = toPositionSteps(mapMatrix, data.area, mercatorPerMetre)
@@ -64,6 +67,7 @@ export function createTreeRenderer(gl: WebGL2RenderingContext, data: TreeData) {
       gl.uniformMatrix4fv(uniforms.matrix, false, new Float32Array(matrix))
       gl.uniform2f(uniforms.unitsPerMetre, stepsPerMetreX, stepsPerMetreY)
       gl.uniform1f(uniforms.grow, grow)
+      gl.uniform1f(uniforms.appear, appear)
       gl.uniform1i(uniforms.leaves, 0)
       gl.activeTexture(gl.TEXTURE0)
       gl.bindTexture(gl.TEXTURE_2D, texture)
