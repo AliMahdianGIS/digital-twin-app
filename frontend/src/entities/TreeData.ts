@@ -13,7 +13,8 @@ export default interface TreeData {
   cells: Cell[]
   /** west, north, width, height in web mercator 0..1 */
   area: Float64Array
-  /** Where the position and height of a tree start in the buffer, in bytes. */
+  /** Where the position, height and kind of a tree start in the buffer, in bytes. */
   positionOffset: (tree: number) => number
   heightOffset: (tree: number) => number
+  kindOffset: (tree: number) => number
 }

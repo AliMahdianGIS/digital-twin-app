@@ -27,7 +27,7 @@ components/   Everything on screen; reads the store and the hooks directly, one 
 hooks/        One React Query hook per backend resource, such as useTrees
 services/     Code without React: api-client.ts (Axios), season.ts (calendar) and trees/ (WebGL drawing)
 entities/     Types of the data from the backend
-data/         Fixed data, such as the base map styles and the look of each season
+data/         Fixed data, such as the base map styles, the kinds of trees and the look of each season
 ```
 
 Backend data goes through `services/api-client.ts` and a hook in `hooks/`; components never fetch by themselves.
@@ -101,7 +101,17 @@ In the Realistic view, choose Live, Spring, Summer, Autumn or Winter (top right)
 Live follows the calendar in Amsterdam in whole months: spring starts on 1 March, summer on 1 June, autumn on 1 September and winter on 1 December.
 
 A season changes the leaves (blossom, autumn colours, bare branches) and tints the aerial photo. The colours are in `frontend/src/data/seasons.ts`.
-The register's species are not imported yet, so which trees blossom or stay green is random, and evergreens lose their leaves too.
+How a tree changes depends on its species, see below.
+
+### Tree species
+
+The scientific name of each tree comes from the register; about 6% have none.
+The import sorts the species into ten kinds that look alike, such as evergreens, conifers, pink blossom or red in autumn.
+All blossom trees bloom together in spring, although in reality they take turns from February to June.
+
+- Which species belongs to which kind: `backend/core/species.py`. After a change, run `import_trees` again.
+- How a kind looks in each season: `frontend/src/data/seasons.ts`
+- The kinds are numbered in the same order in `backend/core/species.py` and `frontend/src/data/treeKinds.ts`
 
 ### Trees
 

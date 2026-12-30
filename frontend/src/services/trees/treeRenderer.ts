@@ -1,4 +1,5 @@
-import type { TreeLook } from '../../data/seasons'
+import type { TreeLooks } from '../../data/seasons'
+import treeKinds, { pointedKinds } from '../../data/treeKinds'
 import type TreeData from '../../entities/TreeData'
 import type { Cell } from '../../entities/TreeData'
 import { boxDepth, mercatorPerMetreAt, toPositionSteps } from './treeCamera'
@@ -24,8 +25,8 @@ export type TreeView = {
   grow: number
   /** Progress of the appear animation, from 0 (hidden) to 1 (all full-grown) */
   appear: number
-  /** Leaf colours and how bare the crowns are */
-  look: TreeLook
+  /** Leaf colours and how bare the crowns are, per kind of tree */
+  looks: TreeLooks
 }
 
 export type TreeRenderer = ReturnType<typeof createTreeRenderer>
@@ -46,9 +47,8 @@ export function createTreeRenderer(gl: WebGL2RenderingContext, data: TreeData) {
     grow: gl.getUniformLocation(program, 'u_grow'),
     appear: gl.getUniformLocation(program, 'u_appear'),
     leafColours: gl.getUniformLocation(program, 'u_leaf_colours'),
-    accent: gl.getUniformLocation(program, 'u_accent'),
-    accentShare: gl.getUniformLocation(program, 'u_accent_share'),
     leafiness: gl.getUniformLocation(program, 'u_leafiness'),
+    pointed: gl.getUniformLocation(program, 'u_pointed'),
     leaves: gl.getUniformLocation(program, 'u_leaves'),
     branches: gl.getUniformLocation(program, 'u_branches'),
   }
@@ -61,11 +61,14 @@ export function createTreeRenderer(gl: WebGL2RenderingContext, data: TreeData) {
     gl.vertexAttribPointer(
       trees.height, 1, gl.UNSIGNED_BYTE, false, 0, data.heightOffset(cell.first),
     )
+    gl.vertexAttribPointer(
+      trees.kind, 1, gl.UNSIGNED_BYTE, false, 0, data.kindOffset(cell.first),
+    )
     gl.drawArraysInstanced(gl.TRIANGLES, range.first, range.count, count)
   }
 
   return {
-    draw({ mapMatrix, latitude, grow, appear, look }: TreeView) {
+    draw({ mapMatrix, latitude, grow, appear, looks }: TreeView) {
       const [, , areaWidth, areaHeight] = data.area
       const mercatorPerMetre = mercatorPerMetreAt(latitude)
       const matrix = toPositionSteps(mapMatrix, data.area, mercatorPerMetre)
@@ -77,10 +80,9 @@ export function createTreeRenderer(gl: WebGL2RenderingContext, data: TreeData) {
       gl.uniform2f(uniforms.unitsPerMetre, stepsPerMetreX, stepsPerMetreY)
       gl.uniform1f(uniforms.grow, grow)
       gl.uniform1f(uniforms.appear, appear)
-      gl.uniform3fv(uniforms.leafColours, look.leaves.flat())
-      gl.uniform3fv(uniforms.accent, look.accent)
-      gl.uniform1f(uniforms.accentShare, look.accentShare)
-      gl.uniform1f(uniforms.leafiness, look.leafiness)
+      gl.uniform3fv(uniforms.leafColours, treeKinds.flatMap((kind) => looks[kind].leaves.flat()))
+      gl.uniform1fv(uniforms.leafiness, treeKinds.map((kind) => looks[kind].leafiness))
+      gl.uniform1fv(uniforms.pointed, treeKinds.map((kind) => (pointedKinds.includes(kind) ? 1 : 0)))
       gl.uniform1i(uniforms.leaves, 0)
       gl.uniform1i(uniforms.branches, 1)
       gl.activeTexture(gl.TEXTURE1)
@@ -154,11 +156,12 @@ function uploadTrees(gl: WebGL2RenderingContext, program: WebGLProgram, data: Tr
   gl.bufferData(gl.ARRAY_BUFFER, data.buffer, gl.STATIC_DRAW)
   const position = gl.getAttribLocation(program, 'a_position')
   const height = gl.getAttribLocation(program, 'a_height')
-  for (const location of [position, height]) {
+  const kind = gl.getAttribLocation(program, 'a_kind')
+  for (const location of [position, height, kind]) {
     gl.enableVertexAttribArray(location)
     gl.vertexAttribDivisor(location, 1)
   }
-  return { buffer, position, height }
+  return { buffer, position, height, kind }
 }
 
 function uploadTexture(gl: WebGL2RenderingContext, picture: HTMLCanvasElement) {

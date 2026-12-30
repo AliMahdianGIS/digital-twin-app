@@ -145,6 +145,6 @@ Everything is driven by **how high the sun is**:
 - Show trees only in Realistic mode; add a Trees On/Off switch next to the mode toggle.
 - Colour leaves by season, tied to the Season setting.
 
-**Status:** steps 1-3 below are done, plus a simpler tree model for far trees (`backend/core/management/commands/import_trees.py`, `frontend/src/services/trees/`). The trees are stored in PostGIS and served by `/api/trees/`, not kept as a file in the frontend. Seasons are done too (`frontend/src/data/seasons.ts`): Live or a chosen season, with bare trees in winter. Still open: seasons by species (evergreens, real blossom trees), BGT gap filling, woodland.
+**Status:** steps 1-3 below are done, plus a simpler tree model for far trees (`backend/core/management/commands/import_trees.py`, `frontend/src/services/trees/`). The trees are stored in PostGIS and served by `/api/trees/`, not kept as a file in the frontend. Seasons are done too (`frontend/src/data/seasons.ts`): Live or a chosen season, with bare trees in winter. Species come from the register and decide the crown shape, blossom, autumn colour and whether a tree stays green (`backend/core/species.py`). Still open: BGT gap filling, woodland.
 
 **Order:** (1) data script, (2) instanced tree layer that survives style switches, (3) On/Off switch, (4) far-away versions and season tint, (5) optional woodland.

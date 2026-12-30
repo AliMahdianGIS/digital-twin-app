@@ -6,6 +6,7 @@ import type { Cell } from '../../entities/TreeData'
 const HEADER_BYTES = 4 * Float64Array.BYTES_PER_ELEMENT
 const POSITION_BYTES = 2 * Uint16Array.BYTES_PER_ELEMENT
 const HEIGHT_BYTES = 1
+const KIND_BYTES = 1
 
 /** Positions run from 0 to this across the area, on both axes. */
 export const POSITION_MAX = 65535
@@ -14,17 +15,19 @@ const CELL_SHIFT = 10
 const CELLS_PER_ROW = 64
 
 export default function decodeTrees(buffer: ArrayBuffer): TreeData {
-  const count = (buffer.byteLength - HEADER_BYTES) / (POSITION_BYTES + HEIGHT_BYTES)
+  const count = (buffer.byteLength - HEADER_BYTES) / (POSITION_BYTES + HEIGHT_BYTES + KIND_BYTES)
   if (count === 0) {
     throw new Error('the database has no trees yet; run: python manage.py import_trees')
   }
   const heightsStart = HEADER_BYTES + count * POSITION_BYTES
+  const kindsStart = heightsStart + count * HEIGHT_BYTES
   return {
     buffer,
     cells: groupByCell(new Uint16Array(buffer, HEADER_BYTES, count * 2)),
     area: new Float64Array(buffer, 0, 4),
     positionOffset: (tree) => HEADER_BYTES + tree * POSITION_BYTES,
     heightOffset: (tree) => heightsStart + tree * HEIGHT_BYTES,
+    kindOffset: (tree) => kindsStart + tree * KIND_BYTES,
   }
 }
 

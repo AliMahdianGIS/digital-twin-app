@@ -24,9 +24,9 @@ export function createTreeLayer(enabled: boolean, season: Season): TreeLayer {
   let renderer: TreeRenderer | undefined
   let appear = 0 // 0 = all trees hidden, 1 = all full-grown
   let shownSeason = season
-  let look = seasons[season].trees
-  let oldLook = look // what the trees change from
-  let seasonChange = 1 // 0 = old look, 1 = look of shownSeason
+  let looks = seasons[season].trees
+  let oldLooks = looks // what the trees change from
+  let seasonChange = 1 // 0 = old looks, 1 = looks of shownSeason
   let lastFrame: number | undefined // only while something is moving
 
   // The trees may arrive before or after the layer is added; draw once both are there.
@@ -40,7 +40,7 @@ export function createTreeLayer(enabled: boolean, season: Season): TreeLayer {
   function animate(target: 0 | 1, season: Season) {
     if (season !== shownSeason) {
       shownSeason = season
-      oldLook = look // halfway a change, continue from there
+      oldLooks = looks // halfway a change, continue from there
       seasonChange = 0
     }
     if (appear === target && seasonChange === 1) return
@@ -52,7 +52,7 @@ export function createTreeLayer(enabled: boolean, season: Season): TreeLayer {
     const step = elapsed / APPEAR_MS
     appear = target ? Math.min(1, appear + step) : Math.max(0, appear - step)
     seasonChange = Math.min(1, seasonChange + elapsed / SEASON_CHANGE_MS)
-    look = mixLooks(oldLook, seasons[season].trees, seasonChange)
+    looks = mixLooks(oldLooks, seasons[season].trees, seasonChange)
 
     const done = appear === target && seasonChange === 1
     lastFrame = done ? undefined : now
@@ -96,7 +96,7 @@ export function createTreeLayer(enabled: boolean, season: Season): TreeLayer {
         latitude: map.getCenter().lat,
         grow: growAt(zoom),
         appear,
-        look,
+        looks,
       })
     },
   }

@@ -4,15 +4,16 @@ from pathlib import Path
 
 from django.contrib.gis.geos import Point
 from django.core.management import CommandError, call_command
-from django.test import TestCase
+from django.test import SimpleTestCase, TestCase
 
 from .models import Tree
+from .species import TreeKind, kind_of
 
-CSV = """id,geometrie,boomhoogteklasseActueel,typeObject
-1,SRID=4326;POINT (4.9 52.37),c. 9 tot 12 m.,Boom vrij uitgroeiend
-2,SRID=4326;POINT (4.9 52.37),,Stobbe
-3,,c. 9 tot 12 m.,Boom vrij uitgroeiend
-4,SRID=4326;POINT (4.8 52.3),,Boom vrij uitgroeiend
+CSV = """id,geometrie,boomhoogteklasseActueel,typeObject,soortnaam
+1,SRID=4326;POINT (4.9 52.37),c. 9 tot 12 m.,Boom vrij uitgroeiend,Prunus serrulata 'Kanzan'
+2,SRID=4326;POINT (4.9 52.37),,Stobbe,Tilia
+3,,c. 9 tot 12 m.,Boom vrij uitgroeiend,Tilia
+4,SRID=4326;POINT (4.8 52.3),,Boom vrij uitgroeiend,Onbekend
 """
 
 
@@ -31,6 +32,8 @@ class ImportTreesTests(TestCase):
         self.assertTrue(9 <= first.height <= 12)
         self.assertTrue(7 <= unknown.height <= 13)
         self.assertAlmostEqual(first.location.x, 4.9)
+        self.assertEqual((first.species, first.kind), ("Prunus serrulata 'Kanzan'", TreeKind.PINK_BLOSSOM))
+        self.assertEqual((unknown.species, unknown.kind), ("", TreeKind.OTHER))
 
     def test_short_export_keeps_existing_trees(self):
         Tree.objects.create(register_id=99, location=Point(4.9, 52.3), height=5)
@@ -39,14 +42,37 @@ class ImportTreesTests(TestCase):
         self.assertEqual(Tree.objects.get().register_id, 99)
 
 
+class KindOfTests(SimpleTestCase):
+    def test_exceptions_come_before_their_genus(self):
+        for species, kind in {
+            "Quercus robur": TreeKind.BROWN,
+            "Quercus rubra": TreeKind.RED,
+            "Quercus ilex": TreeKind.EVERGREEN,
+            "Acer campestre": TreeKind.YELLOW,
+            "Acer platanoides 'Royal Red'": TreeKind.PURPLE,
+            "Fagus sylvatica 'Dawyck Purple'": TreeKind.PURPLE,
+            "Prunus avium": TreeKind.WHITE_BLOSSOM,
+            "Prunus sargentii": TreeKind.PINK_BLOSSOM,
+            "Prunus cerasifera 'Nigra'": TreeKind.PURPLE,
+            "Magnolia kobus": TreeKind.WHITE_BLOSSOM,
+            "Pinus nigra": TreeKind.EVERGREEN,
+            "Picea abies": TreeKind.CONIFER,
+            "Metasequoia glyptostroboides": TreeKind.BARE_CONIFER,
+            "Alnus glutinosa": TreeKind.OTHER,
+            "": TreeKind.OTHER,
+        }.items():
+            with self.subTest(species):
+                self.assertEqual(kind_of(species), kind)
+
+
 class TreesApiTests(TestCase):
     def test_binary_layout(self):
-        Tree.objects.create(register_id=1, location=Point(4.9, 52.27001), height=10)  # south
+        Tree.objects.create(register_id=1, location=Point(4.9, 52.27001), height=10, kind=8)  # south
         Tree.objects.create(register_id=2, location=Point(4.72001, 52.43999), height=4)  # north-west
         Tree.objects.create(register_id=3, location=Point(4.5, 52.37), height=10)  # outside
         body = self.client.get("/api/trees/").content
 
-        self.assertEqual(len(body), 32 + 2 * 5)
+        self.assertEqual(len(body), 32 + 2 * 6)
         west, north, width, height = struct.unpack("<4d", body[:32])
         self.assertAlmostEqual(west, (4.72 + 180) / 360, places=9)
         self.assertAlmostEqual(width, 0.36 / 360, places=9)
@@ -55,7 +81,7 @@ class TreesApiTests(TestCase):
         self.assertTrue(x1 < 10 and y1 < 10)  # sorted: north-west cell first
         self.assertEqual(x2, 32768)
         self.assertGreater(y2, 65500)
-        self.assertEqual(list(body[40:]), [20, 50])
+        self.assertEqual(list(body[40:]), [20, 50, 0, 8])
 
     def test_unchanged_trees_answer_304_until_the_next_import(self):
         Tree.objects.create(register_id=1, location=Point(4.9, 52.37), height=10)

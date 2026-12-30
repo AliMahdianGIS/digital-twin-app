@@ -9,10 +9,11 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import connection, transaction
 
 from core.models import Tree
+from core.species import kind_of
 
 EXPORT_URL = (
     "https://api.data.amsterdam.nl/v1/bomen/stamgegevens"
-    "?_format=csv&_fields=id,geometrie,boomhoogteklasseActueel,typeObject"
+    "?_format=csv&_fields=id,geometrie,boomhoogteklasseActueel,typeObject,soortnaam"
 )
 
 # Register height class (first letter) -> height range in metres.
@@ -61,11 +62,16 @@ class Command(BaseCommand):
                 skipped += 1
                 continue
             low, high = HEIGHTS.get(row["boomhoogteklasseActueel"][:1], UNKNOWN_HEIGHT)
+            species = row["soortnaam"].strip()
+            if species == "Onbekend":  # Dutch for unknown
+                species = ""
             trees.append(
                 (
                     int(row["id"]),
                     f"SRID=4326;POINT({float(point[1])} {float(point[2])})",
                     rng.uniform(low, high),
+                    species,
+                    int(kind_of(species)),
                 )
             )
 
@@ -76,7 +82,7 @@ class Command(BaseCommand):
         # COPY loads 300,000 rows in seconds, where bulk_create takes about a minute.
         with transaction.atomic(), connection.cursor() as cursor:
             Tree.objects.all().delete()
-            with cursor.copy("COPY core_tree (register_id, location, height) FROM STDIN") as copy:
+            with cursor.copy("COPY core_tree (register_id, location, height, species, kind) FROM STDIN") as copy:
                 for tree in trees:
                     copy.write_row(tree)
         self.stdout.write(

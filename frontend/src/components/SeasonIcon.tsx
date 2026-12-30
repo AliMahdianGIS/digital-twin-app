@@ -8,7 +8,9 @@ const css = (colour: Colour) => `rgb(${colour.map((c) => Math.round(c * 255)).jo
 
 /** The same little tree through the year, in the leaf colours used on the map. */
 const SeasonIcon = ({ season }: Props) => {
-  const { leaves, accent, accentShare, leafiness } = seasons[season].trees
+  const { other, pinkBlossom } = seasons[season].trees
+  const { leaves, leafiness } = other
+  const accent = css(pinkBlossom.leaves[0])
 
   return (
     <svg viewBox="0 0 16 16" className="size-4 max-sm:hidden" aria-hidden="true">
@@ -24,13 +26,9 @@ const SeasonIcon = ({ season }: Props) => {
           <circle cx="5" cy="7.3" r="3.3" fill={css(leaves[0])} />
           <circle cx="11" cy="7.3" r="3.3" fill={css(leaves[0])} />
           <circle cx="8" cy="4.6" r="3.9" fill={css(leaves[1])} />
-          {accentShare > 0 && (
-            <>
-              <circle cx="5" cy="6.6" r="1.4" fill={css(accent)} />
-              <circle cx="9.4" cy="3.8" r="1.4" fill={css(accent)} />
-              <circle cx="11.4" cy="8" r="1.2" fill={css(accent)} />
-            </>
-          )}
+          <circle cx="5" cy="6.6" r="1.4" fill={accent} />
+          <circle cx="9.4" cy="3.8" r="1.4" fill={accent} />
+          <circle cx="11.4" cy="8" r="1.2" fill={accent} />
         </>
       )}
     </svg>

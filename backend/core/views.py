@@ -20,11 +20,12 @@ WITH area AS (
     SELECT
         round((ST_X(p) - ST_XMin(box)) / (ST_XMax(box) - ST_XMin(box)) * 65535)::int AS x,
         round((ST_YMax(box) - ST_Y(p)) / (ST_YMax(box) - ST_YMin(box)) * 65535)::int AS y,
-        round(height * 5)::int AS height
+        round(height * 5)::int AS height,
+        kind
     FROM area, core_tree, ST_Transform(location, 3857) AS p
     WHERE location && ST_MakeEnvelope(%s, %s, %s, %s, 4326)
 )
-SELECT x, y, height FROM placed ORDER BY y >> 10, x >> 10, x, y
+SELECT x, y, height, kind FROM placed ORDER BY y >> 10, x >> 10, x, y
 """
 AREA_SQL = """
 SELECT ST_XMin(box), ST_YMin(box), ST_XMax(box), ST_YMax(box)
@@ -40,7 +41,7 @@ def health(request):
 def trees_etag(request):
     # Every import inserts new rows with higher ids, so the highest id identifies the data.
     # Raise the version when the format or MAP_BOUNDS changes.
-    return f'"trees-v1-{Tree.objects.aggregate(last=Max("id"))["last"]}"'
+    return f'"trees-v2-{Tree.objects.aggregate(last=Max("id"))["last"]}"'
 
 
 @require_GET
@@ -53,6 +54,7 @@ def trees(request):
         4 x float64   west, north, width, height of the area, in web mercator 0..1
         n x 2 uint16  position inside that area, 0..65535 (steps of about 0.4 m)
         n x uint8     tree height in steps of 0.2 m
+        n x uint8     TreeKind, see species.py
     """
     with connection.cursor() as cursor:
         cursor.execute(AREA_SQL, MAP_BOUNDS)
@@ -68,13 +70,14 @@ def trees(request):
         (east - west) / world,
         (north - south) / world,
     )
-    positions = array("H", (value for x, y, _ in rows for value in (x, y)))
+    positions = array("H", (value for x, y, _, _ in rows for value in (x, y)))
     if sys.byteorder == "big":
         positions.byteswap()
-    heights = bytes(height for _, _, height in rows)
+    heights = bytes(height for _, _, height, _ in rows)
+    kinds = bytes(kind for _, _, _, kind in rows)
 
     response = HttpResponse(
-        header + positions.tobytes() + heights, content_type="application/octet-stream"
+        header + positions.tobytes() + heights + kinds, content_type="application/octet-stream"
     )
     # Browsers keep a copy but ask first; unchanged trees cost only a 304 answer.
     response["Cache-Control"] = "no-cache"
