@@ -1,5 +1,7 @@
+import type TreeData from '../../entities/TreeData'
+import type { Cell } from '../../entities/TreeData'
 import { boxDepth, mercatorPerMetreAt, toPositionSteps } from './treeCamera'
-import { POSITION_MAX, type Cell, type TreeData } from './treeData'
+import { POSITION_MAX } from './decodeTrees'
 import { buildTreeModel, drawLeafTexture, FLOATS_PER_VERTEX, VERTEX_LAYOUT } from './treeModel'
 import { createTreeProgram } from './treeShaders'
 

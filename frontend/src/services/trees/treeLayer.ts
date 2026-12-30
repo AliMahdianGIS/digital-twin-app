@@ -1,23 +1,26 @@
 import type { CustomLayerInterface, Map } from 'maplibre-gl'
-import { loadTrees } from './treeData'
+import type TreeData from '../../entities/TreeData'
 import { createTreeRenderer, type TreeRenderer } from './treeRenderer'
 
 // Map layer with the trees from Amsterdam's register.
 
 const MIN_ZOOM = 13.5
 
-export type TreeLayer = CustomLayerInterface & { enabled: boolean }
+export type TreeLayer = CustomLayerInterface & {
+  enabled: boolean
+  setTrees: (trees: TreeData) => void
+}
 
 export function createTreeLayer(enabled: boolean): TreeLayer {
   let map: Map
-  let added = false
-  let renderer: TreeRenderer | undefined // undefined until the data is in, and after removal
+  let gl: WebGL2RenderingContext | undefined // only while the layer is on the map
+  let trees: TreeData | undefined
+  let renderer: TreeRenderer | undefined
 
-  async function showTrees(gl: WebGL2RenderingContext) {
-    const data = await loadTrees()
-    // While loading, the layer may have been removed, or removed and added again.
-    if (!added || renderer) return
-    renderer = createTreeRenderer(gl, data)
+  // The trees may arrive before or after the layer is added; draw once both are there.
+  function startDrawing() {
+    if (!gl || !trees || renderer) return
+    renderer = createTreeRenderer(gl, trees)
     map.triggerRepaint()
   }
 
@@ -27,16 +30,21 @@ export function createTreeLayer(enabled: boolean): TreeLayer {
     renderingMode: '3d',
     enabled,
 
-    onAdd(owner, gl) {
+    setTrees(data) {
+      trees = data
+      startDrawing()
+    },
+
+    onAdd(owner, context) {
       map = owner
-      added = true
-      showTrees(gl).catch((error) => console.error('Trees could not be shown:', error))
+      gl = context as WebGL2RenderingContext
+      startDrawing()
     },
 
     onRemove() {
-      added = false
       renderer?.dispose()
       renderer = undefined
+      gl = undefined
     },
 
     render(_gl, { defaultProjectionData }) {

@@ -9,7 +9,7 @@ from django.views.decorators.http import condition, require_GET
 
 from .models import Tree
 
-# Same area as maxBounds in frontend/src/MapView.tsx: west, south, east, north.
+# Same area as maxBounds in frontend/src/components/MapView.tsx: west, south, east, north.
 MAP_BOUNDS = (4.72, 52.27, 5.08, 52.44)
 
 # Tree positions as 0..65535 within the map area, sorted by grid cell (64 x 64 cells).
@@ -46,7 +46,8 @@ def trees_etag(request):
 @require_GET
 @condition(etag_func=trees_etag)
 def trees(request):
-    """All trees in the map area in a compact binary form, read by frontend/src/trees/treeData.ts.
+    """All trees in the map area in a compact binary form, read by
+    frontend/src/services/trees/decodeTrees.ts.
 
     Little-endian:
         4 x float64   west, north, width, height of the area, in web mercator 0..1

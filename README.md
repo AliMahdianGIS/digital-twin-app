@@ -14,6 +14,24 @@ docker-compose.yml       Development only: PostGIS database and backend
 backend/Dockerfile.dev   Development only: backend image used by docker-compose.yml
 ```
 
+### Frontend structure
+
+In `frontend/src/`:
+
+```
+main.tsx      Providers: React Query and React Router
+routes.tsx    Which page belongs to which URL
+store.ts      Zustand store with the choices made in the interface (map style, trees on/off)
+pages/        One component per route, shown inside Layout; pages only arrange components
+components/   Everything on screen; reads the store and the hooks directly, one component per file
+hooks/        One React Query hook per backend resource, such as useTrees
+services/     Code without React: api-client.ts (Axios) and trees/ (WebGL drawing)
+entities/     Types of the data from the backend
+data/         Fixed data, such as the base map styles
+```
+
+Backend data goes through `services/api-client.ts` and a hook in `hooks/`; components never fetch by themselves.
+
 ## Requirements
 
 - Docker Desktop (runs the database and the backend)
@@ -75,13 +93,13 @@ npm run preview    # serve the build locally
 - Base map, switched with the Realistic / Simple toggle (top right):
   - Realistic (default): PDOK aerial photo, current high-resolution (`https://service.pdok.nl/hwh/luchtfotorgb/wmts/v1_0/Actueel_orthoHR/EPSG:3857/{z}/{x}/{y}.jpeg`)
   - Simple: OpenFreeMap "positron" style, light and minimal (`https://tiles.openfreemap.org/styles/positron`)
-- Map code: `frontend/src/MapView.tsx`
+- Map code: `frontend/src/components/MapView.tsx`, with the base maps in `frontend/src/data/mapStyles.ts`
 
 ### Trees
 
 About 300,000 trees from Amsterdam's [tree register](https://api.data.amsterdam.nl/v1/docs/datasets/bomen.html), sized by their registered height class.
 They show in the Realistic view from zoom 13.5; the Trees button turns them on and off, and the choice is remembered.
 
-- Drawing: `frontend/src/trees/` (custom WebGL2 layer)
+- Drawing: `frontend/src/services/trees/` (custom WebGL2 layer)
 - Data: the `Tree` table in PostGIS, sent to the browser by `/api/trees/` in a compact binary form (`backend/core/views.py`)
 - To refresh the table from the register, run `docker compose exec backend python manage.py import_trees`

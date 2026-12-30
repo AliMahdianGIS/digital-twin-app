@@ -1,4 +1,5 @@
-import { POSITION_MAX, type Box } from './treeData'
+import type { Box } from '../../entities/TreeData'
+import { POSITION_MAX } from './decodeTrees'
 
 // Camera maths. Matrices are 4 x 4, column by column, as WebGL wants them.
 
