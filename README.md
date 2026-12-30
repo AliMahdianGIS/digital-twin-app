@@ -21,13 +21,13 @@ In `frontend/src/`:
 ```
 main.tsx      Providers: React Query and React Router
 routes.tsx    Which page belongs to which URL
-store.ts      Zustand store with the choices made in the interface (map style, trees on/off)
+store.ts      Zustand store with the choices made in the interface (map style, season, trees on/off)
 pages/        One component per route, shown inside Layout; pages only arrange components
 components/   Everything on screen; reads the store and the hooks directly, one component per file
 hooks/        One React Query hook per backend resource, such as useTrees
-services/     Code without React: api-client.ts (Axios) and trees/ (WebGL drawing)
+services/     Code without React: api-client.ts (Axios), season.ts (calendar) and trees/ (WebGL drawing)
 entities/     Types of the data from the backend
-data/         Fixed data, such as the base map styles
+data/         Fixed data, such as the base map styles and the look of each season
 ```
 
 Backend data goes through `services/api-client.ts` and a hook in `hooks/`; components never fetch by themselves.
@@ -94,6 +94,14 @@ npm run preview    # serve the build locally
   - Realistic (default): PDOK aerial photo, current high-resolution (`https://service.pdok.nl/hwh/luchtfotorgb/wmts/v1_0/Actueel_orthoHR/EPSG:3857/{z}/{x}/{y}.jpeg`)
   - Simple: OpenFreeMap "positron" style, light and minimal (`https://tiles.openfreemap.org/styles/positron`)
 - Map code: `frontend/src/components/MapView.tsx`, with the base maps in `frontend/src/data/mapStyles.ts`
+
+### Seasons
+
+In the Realistic view, choose Live, Spring, Summer, Autumn or Winter (top right); the choice is remembered.
+Live follows the calendar in Amsterdam in whole months: spring starts on 1 March, summer on 1 June, autumn on 1 September and winter on 1 December.
+
+A season changes the leaves (blossom, autumn colours, bare branches) and tints the aerial photo. The colours are in `frontend/src/data/seasons.ts`.
+The register's species are not imported yet, so which trees blossom or stay green is random, and evergreens lose their leaves too.
 
 ### Trees
 

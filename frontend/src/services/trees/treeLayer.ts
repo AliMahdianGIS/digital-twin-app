@@ -1,5 +1,8 @@
 import type { CustomLayerInterface, Map } from 'maplibre-gl'
+import seasons, { type Season } from '../../data/seasons'
 import type TreeData from '../../entities/TreeData'
+import { prefersReducedMotion, SEASON_CHANGE_MS } from '../motion'
+import { mixLooks } from './treeLook'
 import { createTreeRenderer, type TreeRenderer } from './treeRenderer'
 
 // Map layer with the trees from Amsterdam's register.
@@ -10,16 +13,21 @@ const MAX_FRAME_MS = 50 // a slow frame pauses the animation instead of skipping
 
 export type TreeLayer = CustomLayerInterface & {
   enabled: boolean
+  season: Season
   setTrees: (trees: TreeData) => void
 }
 
-export function createTreeLayer(enabled: boolean): TreeLayer {
+export function createTreeLayer(enabled: boolean, season: Season): TreeLayer {
   let map: Map
   let gl: WebGL2RenderingContext | undefined // only while the layer is on the map
   let trees: TreeData | undefined
   let renderer: TreeRenderer | undefined
   let appear = 0 // 0 = all trees hidden, 1 = all full-grown
-  let lastFrame: number | undefined // only while the trees are appearing or disappearing
+  let shownSeason = season
+  let look = seasons[season].trees
+  let oldLook = look // what the trees change from
+  let seasonChange = 1 // 0 = old look, 1 = look of shownSeason
+  let lastFrame: number | undefined // only while something is moving
 
   // The trees may arrive before or after the layer is added; draw once both are there.
   function startDrawing() {
@@ -28,18 +36,27 @@ export function createTreeLayer(enabled: boolean): TreeLayer {
     map.triggerRepaint()
   }
 
-  /** Moves the animation one frame towards shown or hidden, and asks for the next frame. */
-  function animate(target: 0 | 1) {
-    if (appear === target) return
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      appear = target
-      return
+  /** Moves the animations one frame towards their targets, and asks for the next frame. */
+  function animate(target: 0 | 1, season: Season) {
+    if (season !== shownSeason) {
+      shownSeason = season
+      oldLook = look // halfway a change, continue from there
+      seasonChange = 0
     }
+    if (appear === target && seasonChange === 1) return
+
     const now = performance.now()
-    const step = Math.min(now - (lastFrame ?? now), MAX_FRAME_MS) / APPEAR_MS
+    const elapsed = prefersReducedMotion()
+      ? Infinity
+      : Math.min(now - (lastFrame ?? now), MAX_FRAME_MS)
+    const step = elapsed / APPEAR_MS
     appear = target ? Math.min(1, appear + step) : Math.max(0, appear - step)
-    lastFrame = appear === target ? undefined : now
-    map.triggerRepaint()
+    seasonChange = Math.min(1, seasonChange + elapsed / SEASON_CHANGE_MS)
+    look = mixLooks(oldLook, seasons[season].trees, seasonChange)
+
+    const done = appear === target && seasonChange === 1
+    lastFrame = done ? undefined : now
+    if (!done) map.triggerRepaint()
   }
 
   return {
@@ -47,6 +64,7 @@ export function createTreeLayer(enabled: boolean): TreeLayer {
     type: 'custom',
     renderingMode: '3d',
     enabled,
+    season,
 
     setTrees(data) {
       trees = data
@@ -71,13 +89,14 @@ export function createTreeLayer(enabled: boolean): TreeLayer {
     render(_gl, { defaultProjectionData }) {
       const zoom = map.getZoom()
       if (!renderer || zoom < MIN_ZOOM) return
-      animate(this.enabled ? 1 : 0)
+      animate(this.enabled ? 1 : 0, this.season)
       if (appear === 0) return
       renderer.draw({
         mapMatrix: defaultProjectionData.mainMatrix,
         latitude: map.getCenter().lat,
         grow: growAt(zoom),
         appear,
+        look,
       })
     },
   }

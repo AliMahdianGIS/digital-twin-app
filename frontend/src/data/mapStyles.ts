@@ -1,10 +1,13 @@
 import type { StyleSpecification } from 'maplibre-gl'
+import { prefersReducedMotion, SEASON_CHANGE_MS } from '../services/motion'
 
 export type MapMode = 'realistic' | 'simple'
 
 // PDOK aerial photo of the Netherlands: free, no key.
 const realisticStyle: StyleSpecification = {
   version: 8,
+  // How long the photo takes to change with the season.
+  transition: { duration: prefersReducedMotion() ? 0 : SEASON_CHANGE_MS, delay: 0 },
   sources: {
     aerial: {
       type: 'raster',

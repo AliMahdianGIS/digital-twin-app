@@ -5,11 +5,21 @@ import 'maplibre-gl/dist/maplibre-gl.css'
 // Hand Vite the worker file so it is served in dev and copied into the build.
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url'
 import mapStyles from '../data/mapStyles'
+import seasons, { type GroundLook } from '../data/seasons'
 import useTrees from '../hooks/useTrees'
+import { resolveSeason } from '../services/season'
 import { createTreeLayer, type TreeLayer } from '../services/trees/treeLayer'
 import useMapStore from '../store'
 
 setWorkerUrl(workerUrl)
+
+/** Tints the aerial photo; the simple map has no photo and stays as it is. */
+function setGroundLook(map: Map, look: GroundLook) {
+  if (!map.getLayer('aerial')) return
+  for (const [property, value] of Object.entries(look)) {
+    map.setPaintProperty('aerial', property as keyof GroundLook, value)
+  }
+}
 
 /** The map is created once and follows the store by itself; React never re-renders it. */
 const MapView = () => {
@@ -18,7 +28,7 @@ const MapView = () => {
   const { data: trees, error } = useTrees()
 
   useEffect(() => {
-    const { mode, treesVisible } = useMapStore.getState()
+    const { mode, treesVisible, season } = useMapStore.getState()
     const map = new Map({
       container: container.current!,
       style: mapStyles[mode],
@@ -31,12 +41,14 @@ const MapView = () => {
         [5.08, 52.44],
       ],
     })
-    const layer = createTreeLayer(treesVisible)
+    const layer = createTreeLayer(treesVisible, resolveSeason(season))
     treeLayer.current = layer
     // Switching style removes custom layers, so add the trees after every style load.
     // They belong to the realistic view only, recognised by its aerial photo.
     map.on('style.load', () => {
-      if (map.getSource('aerial')) map.addLayer(layer)
+      if (!map.getSource('aerial')) return
+      setGroundLook(map, seasons[layer.season].ground)
+      map.addLayer(layer)
     })
     const unsubscribe = useMapStore.subscribe((state, previous) => {
       if (state.mode !== previous.mode) {
@@ -44,6 +56,10 @@ const MapView = () => {
         map.setStyle(mapStyles[state.mode], { diff: false })
       }
       layer.enabled = state.treesVisible
+      if (state.season !== previous.season) {
+        layer.season = resolveSeason(state.season)
+        setGroundLook(map, seasons[layer.season].ground)
+      }
       map.triggerRepaint()
     })
     return () => {

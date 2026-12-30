@@ -1,8 +1,9 @@
+import type { TreeLook } from '../../data/seasons'
 import type TreeData from '../../entities/TreeData'
 import type { Cell } from '../../entities/TreeData'
 import { boxDepth, mercatorPerMetreAt, toPositionSteps } from './treeCamera'
 import { POSITION_MAX } from './decodeTrees'
-import { buildTreeModel, drawLeafTexture, FLOATS_PER_VERTEX, VERTEX_LAYOUT } from './treeModel'
+import { buildTreeModel, drawBranchTexture, drawLeafTexture, FLOATS_PER_VERTEX, VERTEX_LAYOUT } from './treeModel'
 import { createTreeProgram } from './treeShaders'
 
 // Draws the trees with WebGL2 instancing: one tree model, repeated per tree.
@@ -23,6 +24,8 @@ export type TreeView = {
   grow: number
   /** Progress of the appear animation, from 0 (hidden) to 1 (all full-grown) */
   appear: number
+  /** Leaf colours and how bare the crowns are */
+  look: TreeLook
 }
 
 export type TreeRenderer = ReturnType<typeof createTreeRenderer>
@@ -35,13 +38,19 @@ export function createTreeRenderer(gl: WebGL2RenderingContext, data: TreeData) {
   const model = uploadModels(gl, program)
   const trees = uploadTrees(gl, program, data)
   gl.bindVertexArray(null)
-  const texture = uploadLeafTexture(gl)
+  const leafTexture = uploadTexture(gl, drawLeafTexture())
+  const branchTexture = uploadTexture(gl, drawBranchTexture())
   const uniforms = {
     matrix: gl.getUniformLocation(program, 'u_matrix'),
     unitsPerMetre: gl.getUniformLocation(program, 'u_units_per_metre'),
     grow: gl.getUniformLocation(program, 'u_grow'),
     appear: gl.getUniformLocation(program, 'u_appear'),
+    leafColours: gl.getUniformLocation(program, 'u_leaf_colours'),
+    accent: gl.getUniformLocation(program, 'u_accent'),
+    accentShare: gl.getUniformLocation(program, 'u_accent_share'),
+    leafiness: gl.getUniformLocation(program, 'u_leafiness'),
     leaves: gl.getUniformLocation(program, 'u_leaves'),
+    branches: gl.getUniformLocation(program, 'u_branches'),
   }
 
   function drawCell(cell: Cell, count: number, range: VertexRange) {
@@ -56,7 +65,7 @@ export function createTreeRenderer(gl: WebGL2RenderingContext, data: TreeData) {
   }
 
   return {
-    draw({ mapMatrix, latitude, grow, appear }: TreeView) {
+    draw({ mapMatrix, latitude, grow, appear, look }: TreeView) {
       const [, , areaWidth, areaHeight] = data.area
       const mercatorPerMetre = mercatorPerMetreAt(latitude)
       const matrix = toPositionSteps(mapMatrix, data.area, mercatorPerMetre)
@@ -68,9 +77,16 @@ export function createTreeRenderer(gl: WebGL2RenderingContext, data: TreeData) {
       gl.uniform2f(uniforms.unitsPerMetre, stepsPerMetreX, stepsPerMetreY)
       gl.uniform1f(uniforms.grow, grow)
       gl.uniform1f(uniforms.appear, appear)
+      gl.uniform3fv(uniforms.leafColours, look.leaves.flat())
+      gl.uniform3fv(uniforms.accent, look.accent)
+      gl.uniform1f(uniforms.accentShare, look.accentShare)
+      gl.uniform1f(uniforms.leafiness, look.leafiness)
       gl.uniform1i(uniforms.leaves, 0)
+      gl.uniform1i(uniforms.branches, 1)
+      gl.activeTexture(gl.TEXTURE1)
+      gl.bindTexture(gl.TEXTURE_2D, branchTexture)
       gl.activeTexture(gl.TEXTURE0)
-      gl.bindTexture(gl.TEXTURE_2D, texture)
+      gl.bindTexture(gl.TEXTURE_2D, leafTexture)
       gl.disable(gl.CULL_FACE) // leaf cards are seen from both sides
       gl.bindVertexArray(vertexArray)
       gl.bindBuffer(gl.ARRAY_BUFFER, trees.buffer)
@@ -94,7 +110,8 @@ export function createTreeRenderer(gl: WebGL2RenderingContext, data: TreeData) {
       gl.deleteVertexArray(vertexArray)
       gl.deleteBuffer(model.buffer)
       gl.deleteBuffer(trees.buffer)
-      gl.deleteTexture(texture)
+      gl.deleteTexture(leafTexture)
+      gl.deleteTexture(branchTexture)
     },
   }
 }
@@ -111,8 +128,8 @@ function findVisibleCells(cells: Cell[], matrix: Float64Array) {
 
 /** Puts the near and far model in one buffer and says which vertices belong to which. */
 function uploadModels(gl: WebGL2RenderingContext, program: WebGLProgram) {
-  const nearModel = buildTreeModel(34, 0.15)
-  const farModel = buildTreeModel(8, 0.24)
+  const nearModel = buildTreeModel(34, 0.15, 14)
+  const farModel = buildTreeModel(8, 0.24, 5)
   const near: VertexRange = { first: 0, count: nearModel.length / FLOATS_PER_VERTEX }
   const far: VertexRange = { first: near.count, count: farModel.length / FLOATS_PER_VERTEX }
 
@@ -144,14 +161,14 @@ function uploadTrees(gl: WebGL2RenderingContext, program: WebGLProgram, data: Tr
   return { buffer, position, height }
 }
 
-function uploadLeafTexture(gl: WebGL2RenderingContext) {
+function uploadTexture(gl: WebGL2RenderingContext, picture: HTMLCanvasElement) {
   const texture = gl.createTexture()
   gl.activeTexture(gl.TEXTURE0)
   gl.bindTexture(gl.TEXTURE_2D, texture)
   // MapLibre leaves these set between its own uploads; reset what matters here.
   gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false)
   gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false)
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, drawLeafTexture())
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, picture)
   gl.generateMipmap(gl.TEXTURE_2D)
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)
   return texture
