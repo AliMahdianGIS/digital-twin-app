@@ -9,7 +9,7 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import connection, transaction
 
 from core.models import Tree
-from core.species import kind_of
+from core.species import form_of, kind_of
 
 EXPORT_URL = (
     "https://api.data.amsterdam.nl/v1/bomen/stamgegevens"
@@ -72,6 +72,7 @@ class Command(BaseCommand):
                     rng.uniform(low, high),
                     species,
                     int(kind_of(species)),
+                    int(form_of(species)),
                 )
             )
 
@@ -82,7 +83,9 @@ class Command(BaseCommand):
         # COPY loads 300,000 rows in seconds, where bulk_create takes about a minute.
         with transaction.atomic(), connection.cursor() as cursor:
             Tree.objects.all().delete()
-            with cursor.copy("COPY core_tree (register_id, location, height, species, kind) FROM STDIN") as copy:
+            with cursor.copy(
+                "COPY core_tree (register_id, location, height, species, kind, form) FROM STDIN"
+            ) as copy:
                 for tree in trees:
                     copy.write_row(tree)
         self.stdout.write(

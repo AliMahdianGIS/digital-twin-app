@@ -1,20 +1,28 @@
 import type { TreeLooks } from '../../data/seasons'
-import treeKinds, { pointedKinds } from '../../data/treeKinds'
+import treeForms from '../../data/treeForms'
+import treeKinds from '../../data/treeKinds'
 import type TreeData from '../../entities/TreeData'
 import type { Cell } from '../../entities/TreeData'
 import { boxDepth, mercatorPerMetreAt, toPositionSteps } from './treeCamera'
 import { POSITION_MAX } from './decodeTrees'
-import { buildTreeModel, drawBranchTexture, drawLeafTexture, FLOATS_PER_VERTEX, VERTEX_LAYOUT } from './treeModel'
+import { buildTreeModel, cardCount, CORNERS_PER_CARD, type Detail, FLOATS_PER_CORNER } from './treeModel'
+import { drawPicture, PICTURE_SIZE, PICTURES } from './treePictures'
 import { createTreeProgram } from './treeShaders'
 
-// Draws the trees with WebGL2 instancing: one tree model, repeated per tree.
+// Draws the trees with WebGL2 instancing. The models of all forms are in one texture, where the
+// vertex shader looks up the form of each tree. So a group of trees takes one draw call for shadows and one for trees.
 
 const MAX_TREES = 40_000
 // Trees smaller than this on screen use the far model, which has far fewer triangles.
 const FAR_PIXELS_PER_METRE = 1.2
 
-type VertexRange = { first: number; count: number }
-type VisibleCell = { cell: Cell; depth: number }
+const NEAR: Detail = { clumps: 10, leavesPerClump: 5, branchCards: 10, cardScale: 0.95 }
+const FAR: Detail = { clumps: 6, leavesPerClump: 2, branchCards: 4, cardScale: 1.35 }
+
+/** Part of the index buffer; start is in bytes. */
+type IndexRange = { start: number; count: number }
+/** The first trees of a cell; depth is the distance from the camera. */
+type Run = { cell: Cell; depth: number; count: number }
 
 export type TreeView = {
   /** Map matrix, taking web mercator 0..1 */
@@ -36,11 +44,11 @@ export function createTreeRenderer(gl: WebGL2RenderingContext, data: TreeData) {
   const program = createTreeProgram(gl)
   const vertexArray = gl.createVertexArray()
   gl.bindVertexArray(vertexArray)
-  const model = uploadModels(gl, program)
+  const indices = uploadIndices(gl)
   const trees = uploadTrees(gl, program, data)
   gl.bindVertexArray(null)
-  const leafTexture = uploadTexture(gl, drawLeafTexture())
-  const branchTexture = uploadTexture(gl, drawBranchTexture())
+  const models = uploadModels(gl)
+  const pictures = uploadPictures(gl)
   const uniforms = {
     matrix: gl.getUniformLocation(program, 'u_matrix'),
     unitsPerMetre: gl.getUniformLocation(program, 'u_units_per_metre'),
@@ -48,12 +56,15 @@ export function createTreeRenderer(gl: WebGL2RenderingContext, data: TreeData) {
     appear: gl.getUniformLocation(program, 'u_appear'),
     leafColours: gl.getUniformLocation(program, 'u_leaf_colours'),
     leafiness: gl.getUniformLocation(program, 'u_leafiness'),
-    pointed: gl.getUniformLocation(program, 'u_pointed'),
-    leaves: gl.getUniformLocation(program, 'u_leaves'),
-    branches: gl.getUniformLocation(program, 'u_branches'),
+    pictures: gl.getUniformLocation(program, 'u_pictures'),
+    models: gl.getUniformLocation(program, 'u_models'),
+    shadows: gl.getUniformLocation(program, 'u_shadows'),
+    smoothEdges: gl.getUniformLocation(program, 'u_smooth_edges'),
   }
 
-  function drawCell(cell: Cell, count: number, range: VertexRange) {
+  const antialiased = gl.getParameter(gl.SAMPLES) > 1
+
+  function drawCell(cell: Cell, count: number, range: IndexRange) {
     // WebGL2 has no "first instance", so point the attributes at this cell's run.
     gl.vertexAttribPointer(
       trees.position, 2, gl.UNSIGNED_SHORT, false, 0, data.positionOffset(cell.first),
@@ -62,9 +73,9 @@ export function createTreeRenderer(gl: WebGL2RenderingContext, data: TreeData) {
       trees.height, 1, gl.UNSIGNED_BYTE, false, 0, data.heightOffset(cell.first),
     )
     gl.vertexAttribPointer(
-      trees.kind, 1, gl.UNSIGNED_BYTE, false, 0, data.kindOffset(cell.first),
+      trees.style, 1, gl.UNSIGNED_BYTE, false, 0, data.styleOffset(cell.first),
     )
-    gl.drawArraysInstanced(gl.TRIANGLES, range.first, range.count, count)
+    gl.drawElementsInstanced(gl.TRIANGLES, range.count, gl.UNSIGNED_SHORT, range.start, count)
   }
 
   return {
@@ -82,13 +93,12 @@ export function createTreeRenderer(gl: WebGL2RenderingContext, data: TreeData) {
       gl.uniform1f(uniforms.appear, appear)
       gl.uniform3fv(uniforms.leafColours, treeKinds.flatMap((kind) => looks[kind].leaves.flat()))
       gl.uniform1fv(uniforms.leafiness, treeKinds.map((kind) => looks[kind].leafiness))
-      gl.uniform1fv(uniforms.pointed, treeKinds.map((kind) => (pointedKinds.includes(kind) ? 1 : 0)))
-      gl.uniform1i(uniforms.leaves, 0)
-      gl.uniform1i(uniforms.branches, 1)
+      gl.uniform1i(uniforms.pictures, 0)
+      gl.uniform1i(uniforms.models, 1)
       gl.activeTexture(gl.TEXTURE1)
-      gl.bindTexture(gl.TEXTURE_2D, branchTexture)
+      gl.bindTexture(gl.TEXTURE_2D, models)
       gl.activeTexture(gl.TEXTURE0)
-      gl.bindTexture(gl.TEXTURE_2D, leafTexture)
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, pictures)
       gl.disable(gl.CULL_FACE) // leaf cards are seen from both sides
       gl.bindVertexArray(vertexArray)
       gl.bindBuffer(gl.ARRAY_BUFFER, trees.buffer)
@@ -96,57 +106,96 @@ export function createTreeRenderer(gl: WebGL2RenderingContext, data: TreeData) {
       // Pixels per metre at depth 1; divide by a cell's depth to get its size on screen.
       const pixelScale =
         (Math.hypot(matrix[0], matrix[4]) * stepsPerMetreX * gl.drawingBufferWidth) / 2
-      let treesLeft = MAX_TREES
-      for (const { cell, depth } of findVisibleCells(data.cells, matrix)) {
-        if (treesLeft <= 0) break
-        const count = Math.min(cell.count, treesLeft)
-        treesLeft -= count
+      const runs = pickTrees(data.cells, matrix)
+
+      // Shadows first and without depth, so they lie under all trees and blend with each other.
+      gl.uniform1i(uniforms.shadows, 1)
+      gl.uniform1i(uniforms.smoothEdges, 0)
+      gl.enable(gl.BLEND)
+      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
+      gl.depthMask(false)
+      for (const { cell, count } of runs) drawCell(cell, count, indices.shadow)
+
+      gl.uniform1i(uniforms.shadows, 0)
+      gl.uniform1i(uniforms.smoothEdges, antialiased ? 1 : 0)
+      // Colours replace what is behind; only alpha adds up, so the page never shines through.
+      gl.blendFuncSeparate(gl.ONE, gl.ZERO, gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
+      gl.depthMask(true)
+      if (antialiased) gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE)
+      for (const { cell, count, depth } of runs) {
         const isFar = depth > 0 && pixelScale / depth < FAR_PIXELS_PER_METRE
-        drawCell(cell, count, isFar ? model.far : model.near)
+        drawCell(cell, count, isFar ? indices.far : indices.near)
       }
+      gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE)
       gl.bindVertexArray(null)
     },
 
     dispose() {
       gl.deleteProgram(program)
       gl.deleteVertexArray(vertexArray)
-      gl.deleteBuffer(model.buffer)
+      gl.deleteBuffer(indices.buffer)
       gl.deleteBuffer(trees.buffer)
-      gl.deleteTexture(leafTexture)
-      gl.deleteTexture(branchTexture)
+      gl.deleteTexture(models)
+      gl.deleteTexture(pictures)
     },
   }
 }
 
-/** Cells in view, nearest first, so the tree limit drops far trees. */
-function findVisibleCells(cells: Cell[], matrix: Float64Array) {
-  const visible: VisibleCell[] = []
+/** Trees in view, nearest cells first, so the tree limit drops far trees. */
+function pickTrees(cells: Cell[], matrix: Float64Array) {
+  const runs: Run[] = []
   for (const cell of cells) {
     const depth = boxDepth(matrix, cell.box)
-    if (depth !== null) visible.push({ cell, depth })
+    if (depth !== null) runs.push({ cell, depth, count: cell.count })
   }
-  return visible.sort((a, b) => a.depth - b.depth)
+  runs.sort((a, b) => a.depth - b.depth)
+  let treesLeft = MAX_TREES
+  for (const run of runs) {
+    run.count = Math.min(run.count, treesLeft)
+    treesLeft -= run.count
+  }
+  return runs.filter(({ count }) => count > 0)
 }
 
-/** Puts the near and far model in one buffer and says which vertices belong to which. */
-function uploadModels(gl: WebGL2RenderingContext, program: WebGLProgram) {
-  const nearModel = buildTreeModel(34, 0.15, 14)
-  const farModel = buildTreeModel(8, 0.24, 5)
-  const near: VertexRange = { first: 0, count: nearModel.length / FLOATS_PER_VERTEX }
-  const far: VertexRange = { first: near.count, count: farModel.length / FLOATS_PER_VERTEX }
-
+/** Two triangles per card, sharing corners so the GPU works out each corner once. */
+function uploadIndices(gl: WebGL2RenderingContext) {
+  const nearCards = cardCount(NEAR)
+  const farCards = cardCount(FAR)
+  const indices = Array.from({ length: nearCards + farCards }, (_, card) =>
+    [0, 1, 2, 0, 2, 3].map((corner) => card * CORNERS_PER_CARD + corner),
+  ).flat()
   const buffer = gl.createBuffer()
-  gl.bindBuffer(gl.ARRAY_BUFFER, buffer)
-  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([...nearModel, ...farModel]), gl.STATIC_DRAW)
-  const floatBytes = Float32Array.BYTES_PER_ELEMENT
-  for (const { name, size, offset } of VERTEX_LAYOUT) {
-    const location = gl.getAttribLocation(program, name)
-    gl.enableVertexAttribArray(location)
-    gl.vertexAttribPointer(
-      location, size, gl.FLOAT, false, FLOATS_PER_VERTEX * floatBytes, offset * floatBytes,
-    )
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, buffer)
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(indices), gl.STATIC_DRAW)
+  // Each model starts with the card of its shadow; one of those is enough.
+  const range = (firstCard: number, cards: number): IndexRange => ({
+    start: firstCard * 6 * Uint16Array.BYTES_PER_ELEMENT,
+    count: cards * 6,
+  })
+  return {
+    buffer,
+    shadow: range(0, 1),
+    near: range(1, nearCards - 1),
+    far: range(nearCards + 1, farCards - 1),
   }
-  return { buffer, near, far }
+}
+
+/** One row per form: the corners of its near model, then those of its far model. */
+function uploadModels(gl: WebGL2RenderingContext) {
+  const rows = treeForms.map((form) => [...buildTreeModel(form, NEAR), ...buildTreeModel(form, FAR)])
+  const corners = (cardCount(NEAR) + cardCount(FAR)) * CORNERS_PER_CARD
+  const width = (corners * FLOATS_PER_CORNER) / 4 // a pixel holds 4 floats
+  const texture = gl.createTexture()
+  gl.activeTexture(gl.TEXTURE0)
+  gl.bindTexture(gl.TEXTURE_2D, texture)
+  resetPixelStore(gl)
+  gl.texImage2D(
+    gl.TEXTURE_2D, 0, gl.RGBA32F, width, rows.length, 0, gl.RGBA, gl.FLOAT, new Float32Array(rows.flat()),
+  )
+  // Without mipmaps a texture needs this, or it reads as black.
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST)
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST)
+  return texture
 }
 
 /** Per-tree attributes; drawCell points them at the right part of the buffer. */
@@ -156,23 +205,40 @@ function uploadTrees(gl: WebGL2RenderingContext, program: WebGLProgram, data: Tr
   gl.bufferData(gl.ARRAY_BUFFER, data.buffer, gl.STATIC_DRAW)
   const position = gl.getAttribLocation(program, 'a_position')
   const height = gl.getAttribLocation(program, 'a_height')
-  const kind = gl.getAttribLocation(program, 'a_kind')
-  for (const location of [position, height, kind]) {
+  const style = gl.getAttribLocation(program, 'a_style')
+  for (const location of [position, height, style]) {
     gl.enableVertexAttribArray(location)
     gl.vertexAttribDivisor(location, 1)
   }
-  return { buffer, position, height, kind }
+  return { buffer, position, height, style }
 }
 
-function uploadTexture(gl: WebGL2RenderingContext, picture: HTMLCanvasElement) {
+/** All leaves and bark as layers of one texture, so there is no switching between textures. */
+function uploadPictures(gl: WebGL2RenderingContext) {
+  const target = gl.TEXTURE_2D_ARRAY
   const texture = gl.createTexture()
   gl.activeTexture(gl.TEXTURE0)
-  gl.bindTexture(gl.TEXTURE_2D, texture)
-  // MapLibre leaves these set between its own uploads; reset what matters here.
+  gl.bindTexture(target, texture)
+  resetPixelStore(gl)
+  // The shader divides by alpha again; without this, the edges of leaves come out too bright.
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true)
+  const mipmaps = Math.log2(PICTURE_SIZE) + 1
+  gl.texStorage3D(target, mipmaps, gl.RGBA8, PICTURE_SIZE, PICTURE_SIZE, PICTURES.length)
+  PICTURES.forEach((picture, layer) => {
+    gl.texSubImage3D(
+      target, 0, 0, 0, layer, PICTURE_SIZE, PICTURE_SIZE, 1, gl.RGBA, gl.UNSIGNED_BYTE, drawPicture(picture),
+    )
+  })
+  resetPixelStore(gl)
+  gl.generateMipmap(target)
+  gl.texParameteri(target, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)
+  gl.texParameteri(target, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+  gl.texParameteri(target, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+  return texture
+}
+
+/** MapLibre leaves these set between its own uploads. */
+function resetPixelStore(gl: WebGL2RenderingContext) {
   gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false)
   gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false)
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, picture)
-  gl.generateMipmap(gl.TEXTURE_2D)
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)
-  return texture
 }

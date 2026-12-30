@@ -35,6 +35,7 @@ const MapView = () => {
       center: [4.9, 52.372], // Amsterdam (Dam Square)
       zoom: 15,
       pitch: 60,
+      canvasContextAttributes: { antialias: true }, // smooth edges on the leaves
       bearing: -20,
       maxBounds: [
         [4.72, 52.27],

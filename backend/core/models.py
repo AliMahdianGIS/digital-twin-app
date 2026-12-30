@@ -1,6 +1,6 @@
 from django.contrib.gis.db import models
 
-from .species import TreeKind
+from .species import TreeForm, TreeKind
 
 
 class Tree(models.Model):
@@ -12,8 +12,9 @@ class Tree(models.Model):
     height = models.FloatField()
     # Scientific name, such as "Tilia americana"; empty when the register does not know it.
     species = models.CharField(max_length=200, blank=True, default="")
-    # What the species looks like on the map, worked out from its name during the import.
+    # Colours and shape on the map, worked out from the species during the import.
     kind = models.PositiveSmallIntegerField(choices=TreeKind, default=TreeKind.OTHER)
+    form = models.PositiveSmallIntegerField(choices=TreeForm, default=TreeForm.ROUND)
 
     def __str__(self):
         return f"Tree {self.register_id}"

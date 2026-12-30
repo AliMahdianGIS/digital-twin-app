@@ -27,7 +27,7 @@ components/   Everything on screen; reads the store and the hooks directly, one 
 hooks/        One React Query hook per backend resource, such as useTrees
 services/     Code without React: api-client.ts (Axios), season.ts (calendar) and trees/ (WebGL drawing)
 entities/     Types of the data from the backend
-data/         Fixed data, such as the base map styles, the kinds of trees and the look of each season
+data/         Fixed data, such as the base map styles, the kinds and forms of trees and the look of each season
 ```
 
 Backend data goes through `services/api-client.ts` and a hook in `hooks/`; components never fetch by themselves.
@@ -106,12 +106,20 @@ How a tree changes depends on its species, see below.
 ### Tree species
 
 The scientific name of each tree comes from the register; about 6% have none.
-The import sorts the species into ten kinds that look alike, such as evergreens, conifers, pink blossom or red in autumn.
+The import gives each species:
+
+- a **kind**, for its colours through the year: evergreen, pink blossom, red in autumn and so on (ten in all)
+- a **form**, for its shape, leaves and bark: round, broad, feathery, birch, weeping, column, low, cone or pine
+
 All blossom trees bloom together in spring, although in reality they take turns from February to June.
 
-- Which species belongs to which kind: `backend/core/species.py`. After a change, run `import_trees` again.
+- Which species has which kind and form: `backend/core/species.py`. After a change, run `import_trees` again.
 - How a kind looks in each season: `frontend/src/data/seasons.ts`
-- The kinds are numbered in the same order in `backend/core/species.py` and `frontend/src/data/treeKinds.ts`
+- The shape of each form: `frontend/src/data/treeForms.ts`; its leaves and bark are drawn in `frontend/src/services/trees/treePictures.ts`
+- Kinds and forms are numbered in the same order in `backend/core/species.py` and in `treeKinds.ts` and `treeForms.ts` in `frontend/src/data/`
+
+A crown is made of loose clumps of small leaves, lit from the south-east, with a soft shadow on the ground.
+All forms have the same number of triangles and share one texture and the same two draw calls per group of trees (shadows and trees), so more variety does not make the map slower.
 
 ### Trees
 
