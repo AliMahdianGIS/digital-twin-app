@@ -1,7 +1,7 @@
 # Digital Twin Amsterdam
 
 A live 3D map of Amsterdam, inspired by [ovnl.app](https://ovnl.app/).
-Currently: a Django backend with a health endpoint and a React frontend showing a 3D MapLibre map of Amsterdam.
+Currently: a Django backend with a PostGIS database and a React frontend showing a 3D MapLibre map of Amsterdam with its registered trees.
 
 See [FEATURES.md](FEATURES.md) for the full feature reference.
 
@@ -10,57 +10,56 @@ See [FEATURES.md](FEATURES.md) for the full feature reference.
 ```
 backend/    Django 5.2 project (config/ = settings and URLs, core/ = first app)
 frontend/   React + TypeScript + Vite + Tailwind CSS app with MapLibre GL JS
+docker-compose.yml       Development only: PostGIS database and backend
+backend/Dockerfile.dev   Development only: backend image used by docker-compose.yml
 ```
 
 ## Requirements
 
-- Python 3.12+ (tested with 3.13)
+- Docker Desktop (runs the database and the backend)
 - Node.js 20+ (tested with 24)
 
 ## First-time setup
 
-### Backend
+With Docker Desktop running, from the project folder:
 
 ```powershell
-cd backend
-python -m venv .venv
-Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned
-.\.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-python manage.py migrate
-```
+docker compose up -d --build                                  # database on port 5433, backend on 8000
+docker compose exec backend python manage.py import_trees     # load the trees, one to two minutes
 
-### Frontend
-
-```powershell
 cd frontend
 npm install
 ```
 
+The backend runs in Docker because PostGIS support in Django needs the GDAL library, which is awkward to install on Windows.
+Port 8000 must be free, so stop any `runserver` still running on the host.
+
 ## Running (development)
 
-Use two terminals.
-
-**Terminal 1: backend** (http://127.0.0.1:8000)
-
 ```powershell
-cd backend
-Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned
-.\.venv\Scripts\Activate.ps1
-python manage.py runserver
-```
+docker compose up -d     # database and backend: http://127.0.0.1:8000
 
-**Terminal 2: frontend** (http://127.0.0.1:5173)
-
-```powershell
 cd frontend
-npm run dev
+npm run dev              # frontend: http://127.0.0.1:5173
 ```
 
 Open http://127.0.0.1:5173 to see the map.
 
 The Vite dev server forwards every `/api/...` request to Django, so the frontend calls the backend without CORS settings.
 Check the connection at http://127.0.0.1:5173/api/health/, which should return `{"status": "ok"}`.
+
+### Useful commands
+
+```powershell
+docker compose logs -f backend                          # backend output
+docker compose exec backend python manage.py test       # backend tests
+docker compose exec db psql -U amsterdam                # SQL prompt
+docker compose down                                     # stop; add -v to also delete the database
+```
+
+Migrations run each time the backend starts. After changing `requirements.txt`, run `docker compose up -d --build`.
+Other database clients, such as QGIS, can connect to `127.0.0.1:5433`, with `amsterdam` as database, user and password (development only).
+To use other ports or another password, set `DB_PORT`, `BACKEND_PORT` or `POSTGRES_PASSWORD` in a `.env` file. The password only applies when the database is first created.
 
 ## Production build (frontend)
 
@@ -77,3 +76,12 @@ npm run preview    # serve the build locally
   - Realistic (default): PDOK aerial photo, current high-resolution (`https://service.pdok.nl/hwh/luchtfotorgb/wmts/v1_0/Actueel_orthoHR/EPSG:3857/{z}/{x}/{y}.jpeg`)
   - Simple: OpenFreeMap "positron" style, light and minimal (`https://tiles.openfreemap.org/styles/positron`)
 - Map code: `frontend/src/MapView.tsx`
+
+### Trees
+
+About 300,000 trees from Amsterdam's [tree register](https://api.data.amsterdam.nl/v1/docs/datasets/bomen.html), sized by their registered height class.
+They show in the Realistic view from zoom 13.5; the Trees button turns them on and off, and the choice is remembered.
+
+- Drawing: `frontend/src/trees/` (custom WebGL2 layer)
+- Data: the `Tree` table in PostGIS, sent to the browser by `/api/trees/` in a compact binary form (`backend/core/views.py`)
+- To refresh the table from the register, run `docker compose exec backend python manage.py import_trees`

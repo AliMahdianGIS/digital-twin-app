@@ -1,0 +1,15 @@
+# DEVELOPMENT ONLY. Used by docker-compose.yml, which starts Django's development server.
+# Production needs its own image with a real application server.
+FROM python:3.13-slim
+
+ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
+
+# GeoDjango needs GDAL, GEOS and PROJ; gdal-bin brings all three.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends gdal-bin \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+COPY . .

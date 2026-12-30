@@ -1,0 +1,43 @@
+# DEVELOPMENT ONLY: default password, Django debug mode and development server.
+# Runs the PostGIS database and the Django backend.
+# The frontend still runs on the host with `npm run dev`.
+services:
+  db:
+    image: postgis/postgis:17-3.5
+    environment:
+      POSTGRES_DB: amsterdam
+      POSTGRES_USER: amsterdam
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-amsterdam}
+    ports:
+      # Host port 5433, so it can run next to a PostgreSQL installed on the host.
+      - "127.0.0.1:${DB_PORT:-5433}:5432"
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    healthcheck:
+      # Over TCP: the temporary server used during first-time setup only listens on a socket.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U amsterdam -d amsterdam"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.dev
+    command: sh -c "python manage.py migrate && python manage.py runserver 0.0.0.0:8000"
+    environment:
+      POSTGRES_HOST: db
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: amsterdam
+      POSTGRES_USER: amsterdam
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-amsterdam}
+    ports:
+      - "127.0.0.1:${BACKEND_PORT:-8000}:8000"
+    volumes:
+      - ./backend:/app
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  db_data:
