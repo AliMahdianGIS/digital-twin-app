@@ -5,7 +5,7 @@ import 'maplibre-gl/dist/maplibre-gl.css'
 // Hand Vite the worker file so it is served in dev and copied into the build.
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url'
 import mapBounds from '../data/mapBounds'
-import mapStyles from '../data/mapStyles'
+import mapStyles, { sky } from '../data/mapStyles'
 import seasons, { type GroundLook } from '../data/seasons'
 import useTrees from '../hooks/useTrees'
 import { createBuildingLayer } from '../services/buildings/buildingLayer'
@@ -38,6 +38,7 @@ const MapView = () => {
       center: [4.9, 52.372], // Amsterdam (Dam Square)
       zoom: 15,
       pitch: 60,
+      maxPitch: 80, // the horizon comes into view from about 72; MapLibre stops at 60 by default
       canvasContextAttributes: { antialias: true }, // smooth edges on the leaves
       bearing: -20,
       maxBounds: mapBounds,
@@ -49,6 +50,7 @@ const MapView = () => {
     // Switching style removes custom layers, so add them after every style load.
     // They belong to the realistic view only, recognised by its aerial photo.
     map.on('style.load', () => {
+      map.setSky(sky) // here because the simple style comes from a URL
       if (!map.getSource('aerial')) return
       setGroundLook(map, seasons[layer.season].ground)
       // The ground goes under everything. Buildings before trees: the soft edges of leaves blend with what is already drawn.
