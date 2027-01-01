@@ -1,4 +1,5 @@
 import treeKinds from '../../data/treeKinds'
+import { lightSource } from '../light/lightShader'
 import { createProgram } from '../webgl'
 import { PICTURE_SIZE, PICTURES } from './treePictures'
 
@@ -16,6 +17,7 @@ in float a_height;
 in float a_style; // kind + 16 x form
 out vec3 v_uv; // the third value is the picture
 out vec3 v_colour;
+${lightSource}
 
 // Each tree starts at its own moment and takes 40% of the animation to grow,
 // shooting slightly past its full size before it settles.
@@ -62,7 +64,9 @@ void main() {
   // Choose the shadow's value before the one assignment: overwriting v_colour in an if
   // makes the branches magenta on older Intel graphics (HD 4000 with Mesa).
   float brightness = falls == -3.0 ? mix(0.35, 1.0, leafiness) : light * fract(surface.w);
-  v_colour = (falls < 0.0 ? vec3(1.0) : leaves * 2.15) * brightness;
+  // Shadows fade along with the sun.
+  vec3 sky = falls == -3.0 ? vec3(u_light.g) : lightAt(ground, corner.z * height);
+  v_colour = (falls < 0.0 ? vec3(1.0) : leaves * 2.15) * brightness * sky;
   // The corners of a card come in the order 00, 10, 11, 01.
   int corner_of_card = gl_VertexID & 3;
   v_uv = vec3(corner_of_card == 1 || corner_of_card == 2, corner_of_card >= 2, floor(surface.w));

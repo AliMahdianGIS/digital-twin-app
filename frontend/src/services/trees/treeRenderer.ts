@@ -1,9 +1,12 @@
+import type { Light } from '../../data/daylight'
 import type { TreeLooks } from '../../data/seasons'
 import treeForms from '../../data/treeForms'
 import treeKinds from '../../data/treeKinds'
 import type TreeData from '../../entities/TreeData'
 import type { Cell } from '../../entities/TreeData'
 import { boxDepth, mercatorPerMetreAt, POSITION_MAX, toPositionSteps } from '../camera'
+import { createLightSetter } from '../light/lightShader'
+import type { StreetLamps } from '../light/streetLamps'
 import { resetPixelStore } from '../webgl'
 import { buildTreeModel, cardCount, CORNERS_PER_CARD, type Detail, FLOATS_PER_CORNER } from './treeModel'
 import { drawPicture, PICTURE_SIZE, PICTURES } from './treePictures'
@@ -44,13 +47,15 @@ export type TreeView = {
   appear: number
   /** Leaf colours and how bare the crowns are, per kind of tree */
   looks: TreeLooks
+  light: Light
 }
 
 export type TreeRenderer = ReturnType<typeof createTreeRenderer>
 
 /** Everything tied to the GL context; call dispose to free it. */
-export function createTreeRenderer(gl: WebGL2RenderingContext, data: TreeData) {
+export function createTreeRenderer(gl: WebGL2RenderingContext, data: TreeData, lamps: StreetLamps) {
   const program = createTreeProgram(gl)
+  const setLight = createLightSetter(gl, program)
   const vertexArray = gl.createVertexArray()
   gl.bindVertexArray(vertexArray)
   const indices = uploadIndices(gl)
@@ -88,14 +93,17 @@ export function createTreeRenderer(gl: WebGL2RenderingContext, data: TreeData) {
   }
 
   return {
-    draw({ mapMatrix, latitude, grow, appear, looks }: TreeView) {
-      const [, , areaWidth, areaHeight] = data.area
+    draw({ mapMatrix, latitude, grow, appear, looks, light }: TreeView) {
+      const [west, north, areaWidth, areaHeight] = data.area
       const mercatorPerMetre = mercatorPerMetreAt(latitude)
       const matrix = toPositionSteps(mapMatrix, data.area, mercatorPerMetre)
       const stepsPerMetreX = (mercatorPerMetre / areaWidth) * POSITION_MAX
       const stepsPerMetreY = (mercatorPerMetre / areaHeight) * POSITION_MAX
 
       gl.useProgram(program)
+      setLight(light, lamps, {
+        x: west, y: north, width: areaWidth / POSITION_MAX, height: areaHeight / POSITION_MAX,
+      })
       gl.uniformMatrix4fv(uniforms.matrix, false, new Float32Array(matrix))
       gl.uniform2f(uniforms.unitsPerMetre, stepsPerMetreX, stepsPerMetreY)
       gl.uniform1f(uniforms.grow, grow)

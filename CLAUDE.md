@@ -53,6 +53,14 @@ No backend: the browser loads vector tiles of the BGT, the national large-scale 
 3. `groundLayer.ts` (MapLibre custom layer) → `groundRenderer.ts` → `groundShaders.ts`. `groundPatterns.ts` draws the textures in code, in the worker because it is slow.
 4. Footprints of buildings are left open, so the photo shows there when buildings are off.
 
+### Day and night
+
+`data/daylight.ts` has a `Light` for day, dusk and night; `services/daylight.ts` mixes them by the height of the sun. All layers read the same `Lighting` object, so they change together; `skyLayer.ts` asks for the frames. In `services/light/`:
+
+1. `skyLayer.ts` darkens the aerial photo and draws stars and the moon. It goes below the empty `HAZE_LAYER`, because MapLibre draws its haze after the last layer of its own.
+2. Lamp posts come from the BGT tiles: `readGround.ts` → `groundRenderer.ts` → `streetLamps.ts`. `lampLayer.ts` draws them into the lamp map, a small texture of the area around the map centre, in `prerender`; it also draws the posts (`lampModel.ts`, always) and their glow (in the dark), after all other layers.
+3. `lightShader.ts` has `lightAt`, which the ground, building and tree shaders multiply their daytime colours with. It uses texture unit 2. Lit windows are in `wallColour`, and as an average in `averageGlow` for far buildings.
+
 ### Things that must change together
 
 - **Kinds and forms** are numbered by position: `TreeKind`/`TreeForm` in `species.py` match the array order in `frontend/src/data/treeKinds.ts` and `treeForms.ts`. Only add at the end of both, up to number 15 (they share one byte). A new kind also needs a look in every season in `data/seasons.ts`.
@@ -69,7 +77,7 @@ No backend: the browser loads vector tiles of the BGT, the national large-scale 
 - `MapView.tsx` creates the map once; React never re-renders it. It subscribes to the Zustand store (`store.ts`) and applies changes to the map directly. Buttons only change the store.
 - Switching base map calls `setStyle`, which removes custom layers, so they are added again on `style.load`. Keep `diff: false`, or that event may not fire.
 - The ground is added first, under everything. Buildings are added before the trees, because the edges of leaves blend with what is already drawn.
-- The ground, buildings, trees and season tints belong to the Realistic view only, recognised by its `aerial` source.
+- The ground, buildings, trees, season tints and time of day belong to the Realistic view only, recognised by its `aerial` source.
 - Backend data goes through `services/api-client.ts` and a React Query hook in `hooks/`; components never fetch by themselves. `services/` contains no React.
 
 ### WebGL constraints

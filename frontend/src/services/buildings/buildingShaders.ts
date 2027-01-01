@@ -1,4 +1,5 @@
 import { allWallStyles, type WallStyle } from '../../data/wallStyles'
+import { lightSource } from '../light/lightShader'
 import { createProgram } from '../webgl'
 import { BLANK_WALL, DOOR_WALL, FACE_STEP, FACE_VALUES, ROOF, STEPPED_WALL } from './faceTable'
 import { FLAT_SLOPE } from './findRoofs'
@@ -41,6 +42,8 @@ vec4 photoAt(vec2 place, int level) {
 
 /** Colours and light; shared, so that near and far buildings look alike. */
 const colourSource = `
+${lightSource}
+uniform highp float u_lit; // share of the windows with a lamp on
 uniform vec3 u_tint; // saturation, hue turn (radians) and brightness, as for the ground
 const float METAL_FROM = 22.0; // metres; larger sloped roofs are halls
 const float GRAVEL_FROM = 0.55; // random number of the building; below it, flat roofs are bitumen
@@ -75,6 +78,11 @@ vec3 litWall(vec3 wall, float sunlight, float height) {
 /** A wall from so far away that its windows, which cover this share of it, blend in. */
 vec3 withAverageWindows(vec3 wall, float share) {
   return mix(wall, vec3(0.24, 0.27, 0.29), share * 0.85);
+}
+
+/** The same for the light from windows. */
+vec3 averageGlow(float share) {
+  return vec3(1.0, 0.71, 0.4) * share * u_lit * 0.55;
 }
 
 float lightness(vec3 colour) {
@@ -280,6 +288,8 @@ float topOf(int column) {
   return float(texelFetch(u_faces, ivec2(texel % WIDTH, texel / WIDTH), 0)[value % 4]) * ${FACE_STEP};
 }
 
+vec3 glow = vec3(0.0); // light from the window at this pixel, filled in by wallColour
+
 /** Brick or plaster with windows and doors, before sunlight. */
 vec3 wallColour(vec2 p, vec2 pixel) {
   float width = v_size.x;
@@ -354,6 +364,11 @@ vec3 wallColour(vec2 p, vec2 pixel) {
   // From far away thin bars only make the glass a little lighter.
   bar = mix(bar, 0.12, smoothstep(0.25, 0.6, max(barPixel.x, barPixel.y)));
   vec3 filled = mix(glass, v_frame.rgb, bar);
+  // Each window has its own moment to go on, and its own kind of lamp.
+  float lit = clamp((u_lit - random(vec2(column, row) + 17.0)) * 20.0, 0.0, 1.0);
+  float lamp = random(vec2(row, column) + 29.0);
+  glow = mix(vec3(1.0, 0.6, 0.26), vec3(1.0, 0.84, 0.6), lamp) * (0.5 + 0.5 * fract(lamp * 7.0));
+  glow *= lit * (1.0 - bar) * (1.0 - 0.45 * curtain) * (0.7 + 0.3 * inside.y);
 
   if (isDoor) {
     // A window above the door lets light into the hall.
@@ -361,6 +376,7 @@ vec3 wallColour(vec2 p, vec2 pixel) {
     vec2 panel = vec2(abs(at.x) - 0.25, mod(at.y - 0.25, 0.9) - 0.4);
     float relief = box(panel, vec2(0.15, 0.32), pixel);
     filled = mix(v_door * (1.0 - 0.25 * relief), glass, fanlight);
+    glow *= fanlight;
     ledge = 0.0;
   }
 
@@ -374,6 +390,7 @@ vec3 wallColour(vec2 p, vec2 pixel) {
   vec2 detail = pixel / cell;
   float far = smoothstep(0.35, 0.9, max(detail.x, detail.y));
   float share = size.x * size.y / (cell.x * cell.y);
+  glow = mix(glow * opening, averageGlow(share), far);
   return mix(result, withAverageWindows(wall, share), far);
 }
 
@@ -491,7 +508,7 @@ void main() {
   } else {
     colour = PLAIN_ROOF * roofLight(sunlight);
   }
-  fragColor = vec4(colour, 1.0);
+  fragColor = vec4(colour * lightAt(v_photo, v_wall.y) + glow, 1.0);
 }`
 
 // In the distance: one colour per wall or roof, worked out per corner. Passing little on to the
@@ -526,6 +543,7 @@ void main() {
   bool isRoof = face == 0 || (flags & ${ROOF}) != 0;
 
   vec3 colour;
+  vec3 glow = vec3(0.0);
   float share = 0.0;
   if (isRoof) {
     vec2 place = u_photo_area.xy + vec2(size.xy) * u_photo_area.zw;
@@ -543,10 +561,11 @@ void main() {
     float storey = float(build.z) * ${FACE_STEP};
     bool hasWindows = (flags & ${BLANK_WALL}) == 0 && size.x > uint(${1.5 / FACE_STEP});
     float windows = hasWindows ? window.y * window.z / (window.x * storey) : 0.0;
+    glow = averageGlow(windows);
     colour = litWall(withAverageWindows(ownWall(style, random).rgb, windows), sunlight, height);
   }
-  v_colour = vec4(colour, share);
   v_photo = vec3(u_photo_area.xy + a_position.xy * u_photo_area.zw, roofLight(sunlight));
+  v_colour = vec4(colour * lightAt(v_photo.xy, height) + glow, share);
 }`
 
 const farFragmentSource = `#version 300 es
@@ -561,7 +580,7 @@ void main() {
   if (v_colour.a > 0.2) {
     vec4 sharp = photoAt(v_photo.xy, 1);
     vec4 photo = sharp.a > 0.0 ? sharp : photoAt(v_photo.xy, 0);
-    if (photo.a > 0.0) colour = mix(colour, tint(photo.rgb) * v_photo.z, v_colour.a);
+    if (photo.a > 0.0) colour = mix(colour, tint(photo.rgb) * v_photo.z * u_light, v_colour.a);
   }
   fragColor = vec4(colour, 1.0);
 }`

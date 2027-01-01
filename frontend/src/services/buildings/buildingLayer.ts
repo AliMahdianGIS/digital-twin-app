@@ -1,5 +1,7 @@
 import { type CustomLayerInterface, type Map, MercatorCoordinate } from 'maplibre-gl'
 import seasons, { type GroundLook, type Season } from '../../data/seasons'
+import type { Lighting } from '../daylight'
+import type { StreetLamps } from '../light/streetLamps'
 import { prefersReducedMotion, SEASON_CHANGE_MS } from '../motion'
 import { type BuildingRenderer, createBuildingRenderer } from './buildingRenderer'
 
@@ -13,7 +15,9 @@ export type BuildingLayer = CustomLayerInterface & {
   season: Season
 }
 
-export function createBuildingLayer(enabled: boolean, season: Season): BuildingLayer {
+export function createBuildingLayer(
+  enabled: boolean, season: Season, lighting: Lighting, lamps: StreetLamps,
+): BuildingLayer {
   let map: Map
   let renderer: BuildingRenderer | undefined
   let lastFrame = 0
@@ -46,7 +50,7 @@ export function createBuildingLayer(enabled: boolean, season: Season): BuildingL
     onAdd(owner, gl) {
       map = owner
       // MapLibre skips onRemove when the style is switched; then the renderer is still there.
-      renderer ??= createBuildingRenderer(gl as WebGL2RenderingContext, () => owner.triggerRepaint())
+      renderer ??= createBuildingRenderer(gl as WebGL2RenderingContext, lamps, () => owner.triggerRepaint())
     },
 
     onRemove() {
@@ -71,6 +75,7 @@ export function createBuildingLayer(enabled: boolean, season: Season): BuildingL
         grow: Math.min(1, 0.1 + (zoom - MIN_ZOOM) * 2), // over half a zoom level
         elapsed,
         ground,
+        light: lighting.light,
       })
     },
   }

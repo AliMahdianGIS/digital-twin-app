@@ -1,3 +1,4 @@
+import DayTimeSwitch from '../components/DayTimeSwitch'
 import LayerToggles from '../components/LayerToggles'
 import MapStyleSwitch from '../components/MapStyleSwitch'
 import MapView from '../components/MapView'
@@ -8,6 +9,7 @@ const HomePage = () => (
   <>
     <MapView />
     <div className="absolute top-3 right-3 flex flex-wrap justify-end gap-2 font-sans text-[13px] leading-none">
+      <DayTimeSwitch />
       <SeasonSwitch />
       <LayerToggles />
       <WavesControl />

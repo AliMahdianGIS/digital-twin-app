@@ -21,7 +21,7 @@ self.onmessage = ({ data: { id, file, metres } }: MessageEvent<GroundRequest>) =
   try {
     const mesh = readGround(file, metres)
     self.postMessage({ id, mesh } satisfies GroundReply, {
-      transfer: [mesh.vertices, mesh.indices.buffer],
+      transfer: [mesh.vertices, mesh.indices.buffer, mesh.lamps.buffer],
     })
   } catch (error) {
     self.postMessage({ id, error: String(error) } satisfies GroundReply)

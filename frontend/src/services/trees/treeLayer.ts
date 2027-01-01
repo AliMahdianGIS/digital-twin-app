@@ -1,6 +1,8 @@
 import type { CustomLayerInterface, Map } from 'maplibre-gl'
 import seasons, { type Season } from '../../data/seasons'
 import type TreeData from '../../entities/TreeData'
+import type { Lighting } from '../daylight'
+import type { StreetLamps } from '../light/streetLamps'
 import { prefersReducedMotion, SEASON_CHANGE_MS } from '../motion'
 import { mixLooks } from './treeLook'
 import { createTreeRenderer, type TreeRenderer } from './treeRenderer'
@@ -17,7 +19,9 @@ export type TreeLayer = CustomLayerInterface & {
   setTrees: (trees: TreeData) => void
 }
 
-export function createTreeLayer(enabled: boolean, season: Season): TreeLayer {
+export function createTreeLayer(
+  enabled: boolean, season: Season, lighting: Lighting, lamps: StreetLamps,
+): TreeLayer {
   let map: Map
   let gl: WebGL2RenderingContext | undefined // only while the layer is on the map
   let trees: TreeData | undefined
@@ -32,7 +36,7 @@ export function createTreeLayer(enabled: boolean, season: Season): TreeLayer {
   // The trees may arrive before or after the layer is added; draw once both are there.
   function startDrawing() {
     if (!gl || !trees || renderer) return
-    renderer = createTreeRenderer(gl, trees)
+    renderer = createTreeRenderer(gl, trees, lamps)
     map.triggerRepaint()
   }
 
@@ -97,6 +101,7 @@ export function createTreeLayer(enabled: boolean, season: Season): TreeLayer {
         grow: growAt(zoom),
         appear,
         looks,
+        light: lighting.light,
       })
     },
   }

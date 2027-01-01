@@ -18,6 +18,8 @@ export interface GroundMesh {
   /** The indices start with those of the whole tile. After these come the same without thin lines. */
   fullCount: number
   hasWater: boolean
+  /** x and y per street lamp, in the same steps */
+  lamps: Int16Array
 }
 
 type Point = [number, number]
@@ -85,7 +87,7 @@ export function readGround(file: ArrayBuffer, metres: number): GroundMesh {
       }
     }
   }
-  return buildMesh(shapes)
+  return { ...buildMesh(shapes), lamps: lampsOf(layers.paal) }
 
   function addPolygon(order: number, surface: SurfaceName, rings: Point[][]) {
     const [outer, ...holes] = rings.map((ring) => clip(ring, TILE_BOX))
@@ -165,7 +167,18 @@ function paintOf(surface: SurfaceName, layer: string) {
   return ROADS.includes(surface) ? PAINT.road : PAINT.land
 }
 
-function buildMesh(shapes: Shape[]): GroundMesh {
+function lampsOf(layer?: VectorTile['layers'][string]) {
+  const lamps: number[] = []
+  for (const { feature, toSteps } of featuresOf(layer)) {
+    if (feature.type !== 1 || feature.properties.plus_type !== 'lichtmast') continue
+    const [[x, y]] = toSteps(feature.loadGeometry()[0])
+    // Those just outside are also in the next tile.
+    if (Math.min(x, y) >= 0 && Math.max(x, y) < TILE_STEPS) lamps.push(x, y)
+  }
+  return new Int16Array(lamps)
+}
+
+function buildMesh(shapes: Shape[]): Omit<GroundMesh, 'lamps'> {
   shapes.sort((a, b) => a.order - b.order)
   const vertices = new DataView(
     new ArrayBuffer(shapes.reduce((sum, { points }) => sum + points.length, 0) * VERTEX_BYTES),

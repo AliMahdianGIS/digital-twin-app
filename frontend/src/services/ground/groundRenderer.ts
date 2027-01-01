@@ -1,6 +1,9 @@
+import type { Light } from '../../data/daylight'
 import type { Box } from '../../entities/TreeData'
 import type { Waves } from '../../data/waves'
-import { boxDepth, eyePosition, mercatorPerMetreAt, POSITION_MAX, toPositionSteps } from '../camera'
+import { boxDepth, CITY, eyePosition, MERCATOR_PER_METRE, POSITION_MAX, toPositionSteps } from '../camera'
+import { createLightSetter } from '../light/lightShader'
+import type { StreetLamps } from '../light/streetLamps'
 import { prefersReducedMotion } from '../motion'
 import { isSmallScreen } from '../screen'
 import { createGroundLoader, GROUND_ZOOM, type GroundTile } from './groundLoader'
@@ -21,8 +24,7 @@ const TILES = 2 ** GROUND_ZOOM
 const WHOLE_TILE: Box = [0, 0, TILE_STEPS, TILE_STEPS]
 
 // Patterns are laid out from a fixed place in metres, so that they never slide over the ground.
-const ORIGIN = { x: 67_317, y: 43_073 } // the tile of Dam Square: large numbers lose precision
-const MERCATOR_PER_METRE = mercatorPerMetreAt(52.36)
+const ORIGIN = { x: CITY.x * TILES, y: CITY.y * TILES }
 const TILE_METRES = 1 / TILES / MERCATOR_PER_METRE
 
 interface LoadedTile {
@@ -43,6 +45,7 @@ export interface GroundView {
   opacity: number
   /** Two colours per surface, as r, g, b */
   colours: Float32Array
+  light: Light
   waves: Waves
   /** Milliseconds since the last frame */
   elapsed: number
@@ -51,7 +54,7 @@ export interface GroundView {
 export type GroundRenderer = ReturnType<typeof createGroundRenderer>
 
 /** Everything tied to the GL context; call dispose to free it. */
-export function createGroundRenderer(gl: WebGL2RenderingContext, repaint: () => void) {
+export function createGroundRenderer(gl: WebGL2RenderingContext, lamps: StreetLamps, repaint: () => void) {
   const program = createGroundProgram(gl)
   const uniform = (name: string) => gl.getUniformLocation(program, name)
   const uniforms = {
@@ -64,6 +67,7 @@ export function createGroundRenderer(gl: WebGL2RenderingContext, repaint: () => 
     time: uniform('u_time'),
     waves: uniform('u_waves'),
   }
+  const setLight = createLightSetter(gl, program)
   gl.useProgram(program)
   gl.uniform2fv(uniform('u_patterns'), surfacePatterns)
   gl.uniform1f(uniform('u_metres'), TILE_METRES / TILE_STEPS)
@@ -108,6 +112,16 @@ export function createGroundRenderer(gl: WebGL2RenderingContext, repaint: () => 
     for (const buffer of tile.buffers) gl.deleteBuffer(buffer)
   }
 
+  /** Hands the lamps of a tile to the layers that draw their light. */
+  function addLamps(key: string, steps: Int16Array) {
+    const metres = new Float32Array(steps.length)
+    key.split('/').forEach((tile, axis) => {
+      const start = (Number(tile) - (axis ? ORIGIN.y : ORIGIN.x)) * TILE_METRES
+      for (let i = axis; i < steps.length; i += 2) metres[i] = start + (steps[i] * TILE_METRES) / TILE_STEPS
+    })
+    lamps.add(key, metres)
+  }
+
   const matrixOf = ({ x, y }: GroundTile, mapMatrix: ArrayLike<number>) => {
     const size = POSITION_MAX / TILE_STEPS / TILES
     const area = new Float64Array([x / TILES, y / TILES, size, size])
@@ -140,6 +154,7 @@ export function createGroundRenderer(gl: WebGL2RenderingContext, repaint: () => 
     unused.sort(([, a], [, b]) => (a?.lastUsed ?? 0) - (b?.lastUsed ?? 0))
     for (const [key, tile] of unused.slice(0, loaded.size - MAX_KEPT)) {
       free(tile)
+      lamps.remove(key)
       loaded.delete(key)
     }
   }
@@ -151,7 +166,7 @@ export function createGroundRenderer(gl: WebGL2RenderingContext, repaint: () => 
       loader.request([])
     },
 
-    draw({ mapMatrix, centre, opacity, colours, waves, elapsed }: GroundView) {
+    draw({ mapMatrix, centre, opacity, colours, light, waves, elapsed }: GroundView) {
       frame++
       clearTimeout(nextWave)
       if (!prefersReducedMotion()) time = (time + (elapsed / 1000) * waves.speed) % 1000
@@ -162,6 +177,7 @@ export function createGroundRenderer(gl: WebGL2RenderingContext, repaint: () => 
         const next = loader.takeReady()
         if (!next) break
         loaded.set(next[0], next[1] && upload(next[1]))
+        if (next[1]) addLamps(next[0], next[1].lamps)
         repaint()
       }
       loader.request(wanted.filter(({ key }) => !loaded.has(key)))
@@ -169,6 +185,7 @@ export function createGroundRenderer(gl: WebGL2RenderingContext, repaint: () => 
       if (!patterns) return
 
       gl.useProgram(program)
+      setLight(light, lamps, { ...CITY, width: MERCATOR_PER_METRE, height: MERCATOR_PER_METRE })
       gl.activeTexture(gl.TEXTURE0)
       gl.bindTexture(gl.TEXTURE_2D_ARRAY, patterns)
       gl.disable(gl.DEPTH_TEST)
@@ -224,7 +241,10 @@ export function createGroundRenderer(gl: WebGL2RenderingContext, repaint: () => 
     dispose() {
       clearTimeout(nextWave)
       loader.dispose()
-      for (const tile of loaded.values()) free(tile)
+      for (const [key, tile] of loaded) {
+        free(tile)
+        lamps.remove(key)
+      }
       gl.deleteTexture(patterns ?? null)
       gl.deleteProgram(program)
     },

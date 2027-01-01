@@ -5,16 +5,23 @@ import 'maplibre-gl/dist/maplibre-gl.css'
 // Hand Vite the worker file so it is served in dev and copied into the build.
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url'
 import mapBounds from '../data/mapBounds'
-import mapStyles, { sky } from '../data/mapStyles'
+import dayTimes from '../data/daylight'
+import mapStyles, { HAZE_LAYER, skyOf } from '../data/mapStyles'
 import seasons, { type GroundLook } from '../data/seasons'
 import useTrees from '../hooks/useTrees'
 import { createBuildingLayer } from '../services/buildings/buildingLayer'
+import { createLighting, resolveLight } from '../services/daylight'
 import { createGroundLayer } from '../services/ground/groundLayer'
+import { createLampLayer } from '../services/light/lampLayer'
+import { createSkyLayer } from '../services/light/skyLayer'
+import { createStreetLamps } from '../services/light/streetLamps'
 import { resolveSeason } from '../services/season'
 import { createTreeLayer, type TreeLayer } from '../services/trees/treeLayer'
 import useMapStore from '../store'
 
 setWorkerUrl(workerUrl)
+
+const LIVE_LIGHT_MS = 60_000 // how often the light follows the sun
 
 /** Tints the aerial photo; the simple map has no photo and stays as it is. */
 function setGroundLook(map: Map, look: GroundLook) {
@@ -31,7 +38,7 @@ const MapView = () => {
   const { data: trees, error } = useTrees()
 
   useEffect(() => {
-    const { mode, groundVisible, buildingsVisible, treesVisible, season, waves } = useMapStore.getState()
+    const { mode, groundVisible, buildingsVisible, treesVisible, season, dayTime, waves } = useMapStore.getState()
     const map = new Map({
       container: container.current!,
       style: mapStyles[mode],
@@ -43,21 +50,38 @@ const MapView = () => {
       bearing: -20,
       maxBounds: mapBounds,
     })
-    const ground = createGroundLayer(groundVisible, resolveSeason(season), waves)
-    const buildings = createBuildingLayer(buildingsVisible, resolveSeason(season))
-    const layer = createTreeLayer(treesVisible, resolveSeason(season))
+    const lighting = createLighting(resolveLight(dayTime))
+    const lamps = createStreetLamps()
+    const skyLayer = createSkyLayer(lighting)
+    const lampLayer = createLampLayer(lighting, lamps)
+    const ground = createGroundLayer(groundVisible, resolveSeason(season), waves, lighting, lamps)
+    const buildings = createBuildingLayer(buildingsVisible, resolveSeason(season), lighting, lamps)
+    const layer = createTreeLayer(treesVisible, resolveSeason(season), lighting, lamps)
     treeLayer.current = layer
     // Switching style removes custom layers, so add them after every style load.
     // They belong to the realistic view only, recognised by its aerial photo.
     map.on('style.load', () => {
-      map.setSky(sky) // here because the simple style comes from a URL
-      if (!map.getSource('aerial')) return
+      // Set here because the simple style comes from a URL; on that map it is always day.
+      const isRealistic = Boolean(map.getSource('aerial'))
+      map.setSky(skyOf(isRealistic ? resolveLight(useMapStore.getState().dayTime) : dayTimes.day.light))
+      if (!isRealistic) return
       setGroundLook(map, seasons[layer.season].ground)
-      // The ground goes under everything. Buildings before trees: the soft edges of leaves blend with what is already drawn.
+      // The ground goes under everything else. Buildings before trees: the soft edges of leaves blend with what is already drawn.
+      map.addLayer(skyLayer, HAZE_LAYER) // darkens the photo only, as the others work out their own light
       map.addLayer(ground)
       map.addLayer(buildings)
       map.addLayer(layer)
+      map.addLayer(lampLayer) // last, because its glow adds to what is behind
     })
+    function updateLight() {
+      const light = resolveLight(useMapStore.getState().dayTime)
+      lighting.change(light)
+      if (map.getLayer(skyLayer.id)) map.setSky(skyOf(light))
+      map.triggerRepaint()
+    }
+    const liveLight = setInterval(() => {
+      if (useMapStore.getState().dayTime === 'live') updateLight()
+    }, LIVE_LIGHT_MS)
     const unsubscribe = useMapStore.subscribe((state, previous) => {
       if (state.mode !== previous.mode) {
         // Without diff: false, MapLibre may patch the old style and never fire style.load.
@@ -73,9 +97,11 @@ const MapView = () => {
         ground.season = layer.season
         setGroundLook(map, seasons[layer.season].ground)
       }
+      if (state.dayTime !== previous.dayTime) updateLight()
       map.triggerRepaint()
     })
     return () => {
+      clearInterval(liveLight)
       unsubscribe()
       map.remove()
     }

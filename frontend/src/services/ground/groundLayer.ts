@@ -2,6 +2,8 @@ import { type CustomLayerInterface, type Map, MercatorCoordinate } from 'maplibr
 import type { Season } from '../../data/seasons'
 import surfaces, { seasonSurfaces, type SurfaceName } from '../../data/surfaces'
 import type { Waves } from '../../data/waves'
+import type { Lighting } from '../daylight'
+import type { StreetLamps } from '../light/streetLamps'
 import { prefersReducedMotion, SEASON_CHANGE_MS } from '../motion'
 import { createGroundRenderer, type GroundRenderer } from './groundRenderer'
 
@@ -18,7 +20,9 @@ export type GroundLayer = CustomLayerInterface & {
   waves: Waves
 }
 
-export function createGroundLayer(enabled: boolean, season: Season, waves: Waves): GroundLayer {
+export function createGroundLayer(
+  enabled: boolean, season: Season, waves: Waves, lighting: Lighting, lamps: StreetLamps,
+): GroundLayer {
   let map: Map
   let renderer: GroundRenderer | undefined
   let lastFrame = 0
@@ -57,7 +61,7 @@ export function createGroundLayer(enabled: boolean, season: Season, waves: Waves
     onAdd(owner, gl) {
       map = owner
       // MapLibre skips onRemove when the style is switched; then the renderer is still there.
-      renderer ??= createGroundRenderer(gl as WebGL2RenderingContext, () => owner.triggerRepaint())
+      renderer ??= createGroundRenderer(gl as WebGL2RenderingContext, lamps, () => owner.triggerRepaint())
     },
 
     onRemove() {
@@ -72,6 +76,7 @@ export function createGroundLayer(enabled: boolean, season: Season, waves: Waves
       lastFrame = now
       animate(this.enabled, this.season, elapsed)
       const zoomFade = Math.min(1, (map.getZoom() - MIN_ZOOM) / (FULL_ZOOM - MIN_ZOOM))
+      lamps.opacity = shown * Math.max(0, zoomFade)
       if (shown === 0 || zoomFade <= 0) {
         renderer.pause()
         return
@@ -81,6 +86,7 @@ export function createGroundLayer(enabled: boolean, season: Season, waves: Waves
         centre: MercatorCoordinate.fromLngLat(map.getCenter()),
         opacity: shown * zoomFade,
         colours,
+        light: lighting.light,
         waves: this.waves,
         elapsed,
       })

@@ -12,6 +12,10 @@ export function mercatorPerMetreAt(latitude: number) {
   return 1 / (EARTH_CIRCUMFERENCE * Math.cos((latitude * Math.PI) / 180))
 }
 
+/** Dam Square in web mercator 0..1. Places are counted from here in metres, as large numbers lose precision. */
+export const CITY = { x: 67_317 / 2 ** 17, y: 43_073 / 2 ** 17 }
+export const MERCATOR_PER_METRE = mercatorPerMetreAt(52.36)
+
 /** Map matrix (web mercator 0..1) changed to take position steps for x and y and metres for z. */
 export function toPositionSteps(
   m: ArrayLike<number>,
@@ -38,6 +42,22 @@ export function eyePosition(m: Float64Array): [number, number, number] {
   const t = column(12).map((value) => -value)
   const all = det(x, y, z)
   return [det(t, y, z) / all, det(x, t, z) / all, det(x, y, t) / all]
+}
+
+/**
+ * Matrix (3 x 3) from a place on the screen (x and y from -1 to 1, then 1) to the direction seen there:
+ * east, south, up. Its length means nothing.
+ */
+export function viewRays(m: ArrayLike<number>) {
+  // The inverse of the part of the map matrix that turns directions into x, y and w on the screen.
+  const [a, b, c] = [0, 4, 8].map((i) => [m[i], m[i + 1], m[i + 3]])
+  const cross = (p: number[], q: number[]) => [
+    p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0],
+  ]
+  const rows = [cross(b, c), cross(c, a), cross(a, b)]
+  const det = a[0] * rows[0][0] + a[1] * rows[0][1] + a[2] * rows[0][2]
+  const scale = Math.sign(det) / Math.max(...rows.flat().map(Math.abs))
+  return new Float32Array([0, 1, 2].flatMap((column) => rows.map((row) => row[column] * scale)))
 }
 
 /** Distance from the camera to a box of this height (metres), or null when it is outside the view. */

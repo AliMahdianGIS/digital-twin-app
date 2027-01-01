@@ -1,4 +1,5 @@
 import surfaces, { PATTERNS } from '../../data/surfaces'
+import { lightSource } from '../light/lightShader'
 import { createProgram } from '../webgl'
 import { PATTERN_METRES } from './groundPatterns'
 
@@ -69,6 +70,8 @@ out vec4 colour;
 const float CLOUDS = ${PATTERNS.indexOf('clouds')}.0;
 const vec3 SKY = vec3(0.62, 0.71, 0.79);
 const vec3 SUN = normalize(vec3(-0.45, -0.55, 0.7)); // y points south
+
+${lightSource}
 
 float clouds(vec2 at) {
   return texture(u_textures, vec3(at, CLOUDS)).r;
@@ -141,6 +144,7 @@ void main() {
     float contrast = v_pattern.y * 1.6 * (1.0 - smoothstep(0.06, 0.3, pixel));
     ground *= 1.0 + (grey - 0.5) * contrast;
   }
+  ground *= lightAt(v_ground, 0.0);
   float alpha = visible * v_opacity * u_opacity;
   // Rails and kerbs thinner than a pixel would break up into dots.
   if (v_surface == ${names.indexOf('rail')}u) alpha *= 1.0 - smoothstep(0.06, 0.2, pixel);

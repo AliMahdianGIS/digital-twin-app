@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import dayTimes, { type DayTimeChoice } from './data/daylight'
 import type { MapMode } from './data/mapStyles'
 import seasons, { type SeasonChoice } from './data/seasons'
 import { defaultWaves, toWaves, type Waves } from './data/waves'
@@ -7,11 +8,17 @@ const GROUND_KEY = 'ground' // localStorage: 'off' shows the aerial photo instea
 const BUILDINGS_KEY = 'buildings' // localStorage: 'off' hides the buildings
 const TREES_KEY = 'trees' // localStorage: 'off' hides the trees
 const SEASON_KEY = 'season' // localStorage: a season; anything else means live
+const DAY_TIME_KEY = 'dayTime' // localStorage: a time of day; anything else means live
 const WAVES_KEY = 'waves' // localStorage: Waves as JSON
 
 function savedSeason(): SeasonChoice {
   const saved = localStorage.getItem(SEASON_KEY)
   return saved && Object.hasOwn(seasons, saved) ? (saved as SeasonChoice) : 'live'
+}
+
+function savedDayTime(): DayTimeChoice {
+  const saved = localStorage.getItem(DAY_TIME_KEY)
+  return saved && Object.hasOwn(dayTimes, saved) ? (saved as DayTimeChoice) : 'live'
 }
 
 function savedWaves(): Waves {
@@ -28,12 +35,14 @@ interface MapStore {
   buildingsVisible: boolean
   treesVisible: boolean
   season: SeasonChoice
+  dayTime: DayTimeChoice
   waves: Waves
   setMode: (mode: MapMode) => void
   setGroundVisible: (groundVisible: boolean) => void
   setBuildingsVisible: (buildingsVisible: boolean) => void
   setTreesVisible: (treesVisible: boolean) => void
   setSeason: (season: SeasonChoice) => void
+  setDayTime: (dayTime: DayTimeChoice) => void
   setWaves: (changes: Partial<Waves>) => void
   resetWaves: () => void
 }
@@ -44,6 +53,7 @@ const useMapStore = create<MapStore>((set, get) => ({
   buildingsVisible: localStorage.getItem(BUILDINGS_KEY) !== 'off',
   treesVisible: localStorage.getItem(TREES_KEY) !== 'off',
   season: savedSeason(),
+  dayTime: savedDayTime(),
   waves: savedWaves(),
   setMode: (mode) => set({ mode }),
   setGroundVisible: (groundVisible) => {
@@ -61,6 +71,10 @@ const useMapStore = create<MapStore>((set, get) => ({
   setSeason: (season) => {
     localStorage.setItem(SEASON_KEY, season)
     set({ season })
+  },
+  setDayTime: (dayTime) => {
+    localStorage.setItem(DAY_TIME_KEY, dayTime)
+    set({ dayTime })
   },
   setWaves: (changes) => {
     const waves = { ...get().waves, ...changes }

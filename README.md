@@ -103,6 +103,18 @@ Live follows the calendar in Amsterdam in whole months: spring starts on 1 March
 A season changes the leaves (blossom, autumn colours, bare branches) and tints the aerial photo. The colours are in `frontend/src/data/seasons.ts`.
 How a tree changes depends on its species, see below.
 
+### Day and night
+
+In the Realistic view, choose Live, Day, Dusk or Night (top right); the choice is remembered.
+Live works out how high the sun is above Amsterdam at this moment, and follows it every minute.
+
+- After sunset everything gets darker, street lamps and windows light up, and stars and a moon appear when the map is tilted to the horizon.
+- The lamp posts stand where they really are, according to the BGT, day and night; only their light goes on and off. They are all drawn as the classic lantern of the canals (`lampModel.ts`). They come with the streets, so they show in the same area and go off with the Streets button.
+- Which windows are lit is made up. In Live, fewer are lit late at night.
+- The moon has a fixed place in the south-east, and light and shadows keep their direction all day.
+- Colours, brightness and the share of lit windows: `frontend/src/data/daylight.ts`
+- The height of the sun: `frontend/src/services/daylight.ts`; drawing: `frontend/src/services/light/`
+
 ### Tree species
 
 The scientific name of each tree comes from the register; about 6% have none.

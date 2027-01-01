@@ -1,6 +1,9 @@
+import type { Light } from '../../data/daylight'
 import type { GroundLook } from '../../data/seasons'
 import type { Box } from '../../entities/TreeData'
 import { boxDepth, mercatorPerMetreAt, POSITION_MAX, toPositionSteps } from '../camera'
+import { createLightSetter } from '../light/lightShader'
+import type { StreetLamps } from '../light/streetLamps'
 import { prefersReducedMotion } from '../motion'
 import { isSmallScreen } from '../screen'
 import { resetPixelStore } from '../webgl'
@@ -57,12 +60,13 @@ export type BuildingView = {
   /** Milliseconds since the last frame */
   elapsed: number
   ground: GroundLook
+  light: Light
 }
 
 export type BuildingRenderer = ReturnType<typeof createBuildingRenderer>
 
 /** Everything tied to the GL context; call dispose to free it. */
-export function createBuildingRenderer(gl: WebGL2RenderingContext, repaint: () => void) {
+export function createBuildingRenderer(gl: WebGL2RenderingContext, lamps: StreetLamps, repaint: () => void) {
   const near = prepareProgram(gl, createNearProgram(gl))
   const far = prepareProgram(gl, createFarProgram(gl))
   const loader = createTileLoader(repaint)
@@ -132,7 +136,7 @@ export function createBuildingRenderer(gl: WebGL2RenderingContext, repaint: () =
   }
 
   return {
-    draw({ mapMatrix, centre, latitude, zoom, enabled, grow, elapsed, ground }: BuildingView) {
+    draw({ mapMatrix, centre, latitude, zoom, enabled, grow, elapsed, ground, light }: BuildingView) {
       // Turned off: let the buildings sink, then do nothing.
       if (!enabled && ![...loaded.values()].some((tile) => tile.shown > 0)) {
         loader.request([])
@@ -178,18 +182,20 @@ export function createBuildingRenderer(gl: WebGL2RenderingContext, repaint: () =
 
       gl.activeTexture(gl.TEXTURE0)
       gl.bindTexture(gl.TEXTURE_2D_ARRAY, photos.texture)
-      gl.activeTexture(gl.TEXTURE1) // each tile has its own table
       gl.disable(gl.BLEND)
       // Nobody sees the inside of a building.
       gl.enable(gl.CULL_FACE)
       gl.cullFace(gl.BACK)
       gl.frontFace(gl.CCW)
       // Near ones first: what they hide costs no shading.
-      for (const { program, uniforms, detail } of [
+      for (const { program, uniforms, setLight, detail } of [
         { ...near, detail: 'nearRanges' },
         { ...far, detail: 'farRanges' },
       ] as const) {
         gl.useProgram(program)
+        setLight(light, lamps, { x: originX / tiles, y: originY / tiles, width: 1 / tiles, height: 1 / tiles })
+        gl.uniform1f(uniforms.lit, light.windows)
+        gl.activeTexture(gl.TEXTURE1) // each tile has its own table
         gl.uniform1i(uniforms.photos, 0)
         gl.uniform1i(uniforms.faces, 1)
         gl.uniform2fv(uniforms.photoStarts, starts, 0, PHOTO_LEVELS * 2)
@@ -247,6 +253,7 @@ function prepareProgram(gl: WebGL2RenderingContext, program: WebGLProgram) {
   }
   return {
     program,
+    setLight: createLightSetter(gl, program),
     uniforms: {
       matrix: gl.getUniformLocation(program, 'u_matrix'),
       metres: gl.getUniformLocation(program, 'u_metres'),
@@ -255,6 +262,7 @@ function prepareProgram(gl: WebGL2RenderingContext, program: WebGLProgram) {
       photoStarts: gl.getUniformLocation(program, 'u_photo_starts'),
       photos: gl.getUniformLocation(program, 'u_photos'),
       faces: gl.getUniformLocation(program, 'u_faces'),
+      lit: gl.getUniformLocation(program, 'u_lit'),
       tint: gl.getUniformLocation(program, 'u_tint'),
     },
   }
