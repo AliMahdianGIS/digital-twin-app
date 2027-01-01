@@ -4,7 +4,8 @@ export type DayTime = 'day' | 'dusk' | 'night'
 /** 'live' follows the sun in Amsterdam. */
 export type DayTimeChoice = 'live' | DayTime
 
-export interface Light {
+/** What the time of day decides; the weather changes it, see Light. */
+export interface DayLight {
   /** What the daytime colours of everything are multiplied by */
   colour: Colour
   /** Street lamps, from 0 (off) to 1 */
@@ -17,11 +18,25 @@ export interface Light {
   horizon: Colour
 }
 
+/** The light to draw */
+export interface Light extends DayLight {
+  /** Share of the sky with clouds, from 0 to 1, as for all of these */
+  clouds: number
+  /** Direct sunlight, which makes shadows: 0 when it is overcast */
+  sun: number
+  /** Snow that lies on things */
+  snow: number
+  /** Wet streets */
+  wet: number
+  /** Haze in the distance; its colour is that of the horizon */
+  fog: number
+}
+
 interface DayTimeLook {
   label: string
   /** Height of the sun in degrees at which it looks like this */
   sun: number
-  light: Light
+  light: DayLight
 }
 
 /** From high to low sun; in between, the light is a mix of two. */

@@ -61,6 +61,13 @@ No backend: the browser loads vector tiles of the BGT, the national large-scale 
 2. Lamp posts come from the BGT tiles: `readGround.ts` → `groundRenderer.ts` → `streetLamps.ts`. `lampLayer.ts` draws them into the lamp map, a small texture of the area around the map centre, in `prerender`; it also draws the posts (`lampModel.ts`, always) and their glow (in the dark), after all other layers.
 3. `lightShader.ts` has `lightAt`, which the ground, building and tree shaders multiply their daytime colours with. It uses texture unit 2. Lit windows are in `wallColour`, and as an average in `averageGlow` for far buildings.
 
+### Weather
+
+`data/weather.ts` has the `Conditions` per button; `services/weather.ts` gets the live ones from Open-Meteo (no backend), through `useLiveWeather`. `withWeather` in `services/daylight.ts` works them into the `Light`, so every layer gets them through `Lighting`.
+
+- `lightShader.ts` has the shared shader parts: `sunlightOn`, `SNOW`, and `hazeSource` with `inHaze`, for fragment shaders only. Every layer must put its final colour through `inHaze`; `skyLayer.ts` does it for the photo and sets `lighting.reach`, so it must stay the first layer.
+- Falling rain and snow are on a separate 2D canvas (`precipitation.ts`), so that they do not repaint the map.
+
 ### Things that must change together
 
 - **Kinds and forms** are numbered by position: `TreeKind`/`TreeForm` in `species.py` match the array order in `frontend/src/data/treeKinds.ts` and `treeForms.ts`. Only add at the end of both, up to number 15 (they share one byte). A new kind also needs a look in every season in `data/seasons.ts`.
@@ -77,12 +84,13 @@ No backend: the browser loads vector tiles of the BGT, the national large-scale 
 - `MapView.tsx` creates the map once; React never re-renders it. It subscribes to the Zustand store (`store.ts`) and applies changes to the map directly. Buttons only change the store.
 - Switching base map calls `setStyle`, which removes custom layers, so they are added again on `style.load`. Keep `diff: false`, or that event may not fire.
 - The ground is added first, under everything. Buildings are added before the trees, because the edges of leaves blend with what is already drawn.
-- The ground, buildings, trees, season tints and time of day belong to the Realistic view only, recognised by its `aerial` source.
+- The ground, buildings, trees, season tints, time of day and weather belong to the Realistic view only, recognised by its `aerial` source.
 - Backend data goes through `services/api-client.ts` and a React Query hook in `hooks/`; components never fetch by themselves. `services/` contains no React.
 
 ### WebGL constraints
 
 - Every form must have the same number of cards, so that a grid cell needs only two draw calls (shadows, trees) whatever its species.
 - MapLibre shares the GL context and leaves pixel-store settings changed; call `resetPixelStore` before uploading textures.
+- Give an `int` uniform that both shaders use a precision (`uniform highp int`), or the program does not link. An error in `onAdd` leaves out all later layers without a clear message.
 - In the vertex shader, assign `v_colour` once. Overwriting it in an `if` turns branches magenta on older Intel graphics.
 - Animations respect `prefersReducedMotion()` in `services/motion.ts`.

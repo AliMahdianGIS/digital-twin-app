@@ -1,9 +1,9 @@
-import type { Light } from '../../data/daylight'
 import type { Box } from '../../entities/TreeData'
 import { boxDepth, CITY, MERCATOR_PER_METRE, POSITION_MAX, toPositionSteps } from '../camera'
+import type { MapLight } from '../daylight'
 import { createProgram } from '../webgl'
 import { buildLampModels, BULB_HEIGHT, FLOATS_PER_CORNER } from './lampModel'
-import { createLightSetter, lightSource } from './lightShader'
+import { createHazeSetter, createLightSetter, hazeSource, lightSource } from './lightShader'
 import { LAMP_MAP_METRES, lampStrength, type StreetLamps } from './streetLamps'
 
 const MAP_PIXELS = 1024
@@ -65,9 +65,8 @@ void main() {
   float height = a_corner.z * size;
   gl_Position = u_matrix * vec4(a_lamp + turn * a_corner.xy * wider * size, height, 1.0);
 
-  // The same sun as for the trees and buildings: from the south-east; y points south.
   vec3 normal = vec3(turn * a_normal.xy, a_normal.z);
-  float sunlight = 0.5 + 0.5 * dot(normal, normalize(vec3(0.5, 0.5, 0.7)));
+  float sunlight = sunlightOn(normal);
   v_colour = vec3(0.12, 0.2, 0.165) * (0.45 + 1.1 * sunlight) * lightAt(a_lamp, height);
   v_glass = vec3(0.74, 0.79, 0.78) * (0.55 + 0.6 * sunlight) * u_light;
   v_across = a_face.x;
@@ -82,12 +81,13 @@ in vec3 v_glass;
 in float v_across;
 flat in float v_is_glass;
 out vec4 colour;
+${hazeSource}
 void main() {
   // Iron bars between the panes
   float across = abs(v_across);
   float pane = v_is_glass * (1.0 - smoothstep(0.84, 0.84 + max(fwidth(v_across), 0.02), across));
   vec3 lit = mix(vec3(1.0, 0.9, 0.68), vec3(1.0, 0.7, 0.36), across);
-  colour = vec4(mix(v_colour, mix(v_glass, lit, u_strength), pane), 1.0);
+  colour = vec4(inHaze(mix(v_colour, mix(v_glass, lit, u_strength), pane)), 1.0);
 }`
 
 const glowVertexSource = `#version 300 es
@@ -115,12 +115,13 @@ precision highp float;
 uniform float u_strength;
 in vec2 v_at;
 out vec4 colour;
+${hazeSource}
 void main() {
   float away = length(v_at);
   float halo = pow(max(0.0, 1.0 - away), 2.0);
   float bulb = smoothstep(0.2, 0.04, away);
   // Alpha 0 adds the light to what is behind.
-  colour = vec4((vec3(1.0, 0.62, 0.28) * halo * 0.7 + vec3(1.0, 0.88, 0.68) * bulb * 0.8) * u_strength, 0.0);
+  colour = vec4((vec3(1.0, 0.62, 0.28) * halo * 0.7 + vec3(1.0, 0.88, 0.68) * bulb * 0.8) * u_strength * (1.0 - hazeHere()), 0.0);
 }`
 
 /** The lamps of one ground tile in the buffer. */
@@ -138,6 +139,7 @@ export function createLampRenderer(gl: WebGL2RenderingContext, lamps: StreetLamp
   const postProgram = createProgram(gl, 'Lamp post', postVertexSource, postFragmentSource, ATTRIBUTES)
   const glowProgram = createProgram(gl, 'Lamp glow', glowVertexSource, glowFragmentSource, ATTRIBUTES)
   const setLight = createLightSetter(gl, postProgram)
+  const setGlowHaze = createHazeSetter(gl, glowProgram)
   const corner = gl.getUniformLocation(mapProgram, 'u_corner')
   const post = {
     matrix: gl.getUniformLocation(postProgram, 'u_matrix'),
@@ -251,7 +253,7 @@ export function createLampRenderer(gl: WebGL2RenderingContext, lamps: StreetLamp
       gl.viewport(viewport[0], viewport[1], viewport[2], viewport[3])
     },
 
-    draw(mapMatrix: ArrayLike<number>, light: Light) {
+    draw(mapMatrix: ArrayLike<number>, light: MapLight) {
       // Position steps of one metre
       const size = POSITION_MAX * MERCATOR_PER_METRE
       const exact = toPositionSteps(mapMatrix, new Float64Array([CITY.x, CITY.y, size, size]), MERCATOR_PER_METRE)
@@ -284,6 +286,7 @@ export function createLampRenderer(gl: WebGL2RenderingContext, lamps: StreetLamp
 
       if (strength > 0) {
         gl.useProgram(glowProgram)
+        setGlowHaze(light)
         gl.uniformMatrix4fv(glow.matrix, false, matrix)
         gl.uniform2f(glow.screen, gl.drawingBufferWidth, gl.drawingBufferHeight)
         gl.uniform1f(glow.scale, scale)

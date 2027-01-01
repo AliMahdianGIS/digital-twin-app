@@ -115,6 +115,17 @@ Live works out how high the sun is above Amsterdam at this moment, and follows i
 - Colours, brightness and the share of lit windows: `frontend/src/data/daylight.ts`
 - The height of the sun: `frontend/src/services/daylight.ts`; drawing: `frontend/src/services/light/`
 
+### Weather
+
+In the Realistic view, choose Live, Sunny, Cloudy, Rain, Snow, Fog or Off (top right); the choice is remembered.
+Live shows the weather in Amsterdam now, with the temperature, and asks for it again every 15 minutes. It comes from [Open-Meteo](https://open-meteo.com/) (free for non-commercial use, no key), which the browser contacts directly. Without an answer, the map looks as with Off: a plain clear sky.
+
+- Clouds make the light grey and take away the sun and its shadows, or the stars and the moon. They show when the map is tilted to the horizon.
+- Rain makes streets wet, so that they mirror the sky. Snow lies on roofs, trees and the ground, but less on busy roads and not on water. In Live, lying snow follows the measured depth, so it can lie there without falling.
+- Fog gets thicker with the distance to the camera, whatever the zoom level, or nothing would be left to see from high up.
+- Rain and snow fall on a canvas of their own (`frontend/src/services/precipitation.ts`), so the map itself does not have to be drawn again for them.
+- What each button looks like: `frontend/src/data/weather.ts`; how weather changes the light: `withWeather` in `frontend/src/services/daylight.ts`; the live weather: `frontend/src/services/weather.ts`
+
 ### Tree species
 
 The scientific name of each tree comes from the register; about 6% have none.

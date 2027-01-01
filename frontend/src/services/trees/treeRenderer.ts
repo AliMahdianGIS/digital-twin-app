@@ -1,10 +1,10 @@
-import type { Light } from '../../data/daylight'
 import type { TreeLooks } from '../../data/seasons'
 import treeForms from '../../data/treeForms'
 import treeKinds from '../../data/treeKinds'
 import type TreeData from '../../entities/TreeData'
 import type { Cell } from '../../entities/TreeData'
 import { boxDepth, mercatorPerMetreAt, POSITION_MAX, toPositionSteps } from '../camera'
+import type { MapLight } from '../daylight'
 import { createLightSetter } from '../light/lightShader'
 import type { StreetLamps } from '../light/streetLamps'
 import { resetPixelStore } from '../webgl'
@@ -47,7 +47,7 @@ export type TreeView = {
   appear: number
   /** Leaf colours and how bare the crowns are, per kind of tree */
   looks: TreeLooks
-  light: Light
+  light: MapLight
 }
 
 export type TreeRenderer = ReturnType<typeof createTreeRenderer>

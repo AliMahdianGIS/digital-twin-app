@@ -8,15 +8,19 @@ import mapBounds from '../data/mapBounds'
 import dayTimes from '../data/daylight'
 import mapStyles, { HAZE_LAYER, skyOf } from '../data/mapStyles'
 import seasons, { type GroundLook } from '../data/seasons'
+import useLiveWeather from '../hooks/useLiveWeather'
 import useTrees from '../hooks/useTrees'
+import { NO_WEATHER } from '../data/weather'
 import { createBuildingLayer } from '../services/buildings/buildingLayer'
 import { createLighting, resolveLight } from '../services/daylight'
 import { createGroundLayer } from '../services/ground/groundLayer'
 import { createLampLayer } from '../services/light/lampLayer'
 import { createSkyLayer } from '../services/light/skyLayer'
 import { createStreetLamps } from '../services/light/streetLamps'
+import { createPrecipitation } from '../services/precipitation'
 import { resolveSeason } from '../services/season'
 import { createTreeLayer, type TreeLayer } from '../services/trees/treeLayer'
+import { type LiveWeather, resolveWeather } from '../services/weather'
 import useMapStore from '../store'
 
 setWorkerUrl(workerUrl)
@@ -35,7 +39,10 @@ function setGroundLook(map: Map, look: GroundLook) {
 const MapView = () => {
   const container = useRef<HTMLDivElement>(null)
   const treeLayer = useRef<TreeLayer | null>(null)
+  const liveWeather = useRef<LiveWeather | undefined>(undefined)
+  const updateWeather = useRef<(() => void) | null>(null)
   const { data: trees, error } = useTrees()
+  const { data: weatherNow, error: weatherError } = useLiveWeather()
 
   useEffect(() => {
     const { mode, groundVisible, buildingsVisible, treesVisible, season, dayTime, waves } = useMapStore.getState()
@@ -50,7 +57,13 @@ const MapView = () => {
       bearing: -20,
       maxBounds: mapBounds,
     })
-    const lighting = createLighting(resolveLight(dayTime))
+    function currentWeather() {
+      const { mode, weather } = useMapStore.getState()
+      return mode === 'realistic' ? resolveWeather(weather, liveWeather.current) : NO_WEATHER
+    }
+    const lighting = createLighting(resolveLight(dayTime, currentWeather()))
+    const precipitation = createPrecipitation(map, lighting)
+    precipitation.change(currentWeather())
     const lamps = createStreetLamps()
     const skyLayer = createSkyLayer(lighting)
     const lampLayer = createLampLayer(lighting, lamps)
@@ -63,7 +76,7 @@ const MapView = () => {
     map.on('style.load', () => {
       // Set here because the simple style comes from a URL; on that map it is always day.
       const isRealistic = Boolean(map.getSource('aerial'))
-      map.setSky(skyOf(isRealistic ? resolveLight(useMapStore.getState().dayTime) : dayTimes.day.light))
+      map.setSky(skyOf(isRealistic ? resolveLight(useMapStore.getState().dayTime, currentWeather()) : dayTimes.day.light))
       if (!isRealistic) return
       setGroundLook(map, seasons[layer.season].ground)
       // The ground goes under everything else. Buildings before trees: the soft edges of leaves blend with what is already drawn.
@@ -74,10 +87,14 @@ const MapView = () => {
       map.addLayer(lampLayer) // last, because its glow adds to what is behind
     })
     function updateLight() {
-      const light = resolveLight(useMapStore.getState().dayTime)
+      const light = resolveLight(useMapStore.getState().dayTime, currentWeather())
       lighting.change(light)
       if (map.getLayer(skyLayer.id)) map.setSky(skyOf(light))
       map.triggerRepaint()
+    }
+    updateWeather.current = () => {
+      precipitation.change(currentWeather())
+      updateLight()
     }
     const liveLight = setInterval(() => {
       if (useMapStore.getState().dayTime === 'live') updateLight()
@@ -98,11 +115,14 @@ const MapView = () => {
         setGroundLook(map, seasons[layer.season].ground)
       }
       if (state.dayTime !== previous.dayTime) updateLight()
+      if (state.weather !== previous.weather || state.mode !== previous.mode) updateWeather.current?.()
       map.triggerRepaint()
     })
     return () => {
       clearInterval(liveLight)
       unsubscribe()
+      updateWeather.current = null
+      precipitation.remove()
       map.remove()
     }
   }, [])
@@ -111,6 +131,15 @@ const MapView = () => {
   useEffect(() => {
     if (trees) treeLayer.current?.setTrees(trees)
   }, [trees])
+
+  useEffect(() => {
+    liveWeather.current = weatherNow
+    updateWeather.current?.()
+  }, [weatherNow])
+
+  useEffect(() => {
+    if (weatherError) console.error('Live weather could not be loaded:', weatherError)
+  }, [weatherError])
 
   useEffect(() => {
     if (error) console.error('Trees could not be shown:', error)

@@ -1,5 +1,5 @@
 import type { SkySpecification, StyleSpecification } from 'maplibre-gl'
-import type { Light } from './daylight'
+import type { DayLight } from './daylight'
 import type { Colour } from './seasons'
 import { prefersReducedMotion, SEASON_CHANGE_MS } from '../services/motion'
 
@@ -12,7 +12,7 @@ export const AERIAL_TILES =
 const css = (colour: Colour) => `rgb(${colour.map((c) => Math.round(c * 255)).join(',')})`
 
 /** Seen above the horizon when the map is tilted far; both styles use it. */
-export const skyOf = ({ sky, horizon }: Light): SkySpecification => ({
+export const skyOf = ({ sky, horizon }: DayLight): SkySpecification => ({
   'sky-color': css(sky),
   'horizon-color': css(horizon),
   'fog-color': css(horizon),
@@ -35,7 +35,7 @@ const realisticStyle: StyleSpecification = {
       tileSize: 256,
       maxzoom: 19,
       attribution:
-        '© <a href="https://www.pdok.nl/">PDOK</a> Luchtfoto | Streets: BGT (PDOK) | Buildings: <a href="https://docs.3dbag.nl/en/copyright">© 3DBAG by tudelft3d and 3DGI</a> | Trees: <a href="https://data.amsterdam.nl/">Gemeente Amsterdam</a>',
+        '© <a href="https://www.pdok.nl/">PDOK</a> Luchtfoto | Streets: BGT (PDOK) | Buildings: <a href="https://docs.3dbag.nl/en/copyright">© 3DBAG by tudelft3d and 3DGI</a> | Trees: <a href="https://data.amsterdam.nl/">Gemeente Amsterdam</a> | Weather: <a href="https://open-meteo.com/">Open-Meteo</a>',
     },
   },
   layers: [

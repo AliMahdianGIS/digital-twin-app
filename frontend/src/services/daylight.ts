@@ -1,5 +1,6 @@
-import dayTimes, { AWAKE, type DayTime, type DayTimeChoice, type Light } from '../data/daylight'
+import dayTimes, { AWAKE, type DayLight, type DayTime, type DayTimeChoice, type Light } from '../data/daylight'
 import type { Colour } from '../data/seasons'
+import type { Conditions } from '../data/weather'
 import { prefersReducedMotion, SEASON_CHANGE_MS } from './motion'
 
 const AMSTERDAM = { latitude: 52.37, longitude: 4.9 }
@@ -40,7 +41,7 @@ export function dayTimeAt(date = new Date()): DayTime {
   return sun > (dusk.sun + night.sun) / 2 ? 'dusk' : 'night'
 }
 
-function lightAt(date: Date): Light {
+function lightAt(date: Date): DayLight {
   const sun = sunHeightAt(date)
   const { day, dusk, night } = dayTimes
   const [low, high] = sun < dusk.sun ? [night, dusk] : [dusk, day]
@@ -54,23 +55,51 @@ function lightAt(date: Date): Light {
   return { ...light, windows: light.windows * awake }
 }
 
-/** The light to draw for a choice made in the interface. */
-export function resolveLight(choice: DayTimeChoice): Light {
-  return choice === 'live' ? lightAt(new Date()) : dayTimes[choice].light
+/** The light to draw for a choice of time made in the interface, in this weather. */
+export function resolveLight(choice: DayTimeChoice, weather: Conditions): Light {
+  return withWeather(choice === 'live' ? lightAt(new Date()) : dayTimes[choice].light, weather)
+}
+
+function withWeather(light: DayLight, { clouds, rain, snowfall, snow, fog }: Conditions): Light {
+  const gloom = clouds * clouds // a few clouds do not hide the sun
+  const greyOf = (colour: Colour, brightness: number) => {
+    const grey = ((colour[0] + colour[1] + colour[2]) / 3) * brightness
+    return [grey, grey, grey] as Colour
+  }
+  const darken = (colour: Colour, by: number) => colour.map((c) => c * (1 - by)) as Colour
+  const horizon = darken(mixColours(light.horizon, greyOf(light.horizon, 0.93), gloom), 0.18 * rain)
+  const sky = mixColours(light.sky, greyOf(horizon, 0.84), gloom)
+  return {
+    ...light,
+    colour: darken(mixColours(light.colour, greyOf(light.colour, 1), 0.5 * gloom), 0.18 * gloom + 0.12 * rain),
+    stars: light.stars * (1 - gloom) * (1 - fog),
+    sky: mixColours(sky, horizon, fog),
+    horizon,
+    clouds,
+    sun: (1 - gloom) * (1 - fog),
+    snow,
+    wet: Math.min(1, rain * 2),
+    fog: Math.min(1, fog + 0.2 * rain + 0.3 * snowfall),
+  }
 }
 
 const mix = (a: number, b: number, t: number) => a + (b - a) * t
 
-function mixLight(from: Light, to: Light, t: number): Light {
-  const mixColours = (a: Colour, b: Colour) => a.map((c, i) => mix(c, b[i], t)) as Colour
-  return {
-    colour: mixColours(from.colour, to.colour),
-    lamps: mix(from.lamps, to.lamps, t),
-    windows: mix(from.windows, to.windows, t),
-    stars: mix(from.stars, to.stars, t),
-    sky: mixColours(from.sky, to.sky),
-    horizon: mixColours(from.horizon, to.horizon),
-  }
+const mixColours = (a: Colour, b: Colour, t: number) => a.map((c, i) => mix(c, b[i], t)) as Colour
+
+/** Mixes every value of two lights. */
+function mixLight<T extends DayLight>(from: T, to: T, t: number): T {
+  const mixed = Object.entries(from).map(([name, a]: [string, number | Colour]) => {
+    const b = to[name as keyof T] as number | Colour
+    return [name, typeof a === 'number' ? mix(a, b as number, t) : mixColours(a, b as Colour, t)]
+  })
+  return Object.fromEntries(mixed) as T
+}
+
+/** With what depends on the camera. */
+export interface MapLight extends Light {
+  /** How far away things are half lost in full fog, in the units of w on the screen */
+  reach: number
 }
 
 export type Lighting = ReturnType<typeof createLighting>
@@ -84,9 +113,11 @@ export function createLighting(start: Light) {
     prefersReducedMotion() ? 1 : Math.min(1, (performance.now() - began) / SEASON_CHANGE_MS)
 
   return {
-    get light() {
+    /** Fog follows the camera, or there would be nothing to see from high up. Set by the sky layer, which is drawn first. */
+    reach: 1,
+    get light(): MapLight {
       const t = progress()
-      return t === 1 ? to : mixLight(from, to, t)
+      return { ...(t === 1 ? to : mixLight(from, to, t)), reach: this.reach }
     },
     get isChanging() {
       return progress() < 1

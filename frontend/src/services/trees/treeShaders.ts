@@ -1,5 +1,5 @@
 import treeKinds from '../../data/treeKinds'
-import { lightSource } from '../light/lightShader'
+import { hazeSource, lightSource } from '../light/lightShader'
 import { createProgram } from '../webgl'
 import { PICTURE_SIZE, PICTURES } from './treePictures'
 
@@ -55,18 +55,20 @@ void main() {
   vec2 ground = a_position + turn * corner.xy * reach * width * u_units_per_metre;
   gl_Position = u_matrix * vec4(ground, corner.z * height, 1.0);
 
-  // Sun from the south-east; y points south in mercator.
   vec4 surface = texelFetch(u_models, ivec2(pixel + 1, form), 0);
   vec3 normal = vec3(turn * surface.xy, surface.z);
-  float sunlight = 0.5 + 0.5 * dot(normal, normalize(vec3(0.5, 0.5, 0.7)));
+  float sunlight = sunlightOn(normal);
   float light = 0.4 + 1.25 * sunlight * sunlight;
   vec3 leaves = mix(u_leaf_colours[kind * 2], u_leaf_colours[kind * 2 + 1], fract(random * 13.0));
   // Choose the shadow's value before the one assignment: overwriting v_colour in an if
   // makes the branches magenta on older Intel graphics (HD 4000 with Mesa).
   float brightness = falls == -3.0 ? mix(0.35, 1.0, leafiness) : light * fract(surface.w);
   // Shadows fade along with the sun.
-  vec3 sky = falls == -3.0 ? vec3(u_light.g) : lightAt(ground, corner.z * height);
-  v_colour = (falls < 0.0 ? vec3(1.0) : leaves * 2.15) * brightness * sky;
+  vec3 sky = falls == -3.0 ? vec3(u_light.g * u_sun) : lightAt(ground, corner.z * height);
+  // Snow lies on what faces up. Bark is darker than the colour given here, so its branches get more.
+  float snow = falls == -3.0 ? 0.0 : u_snow * smoothstep(-0.1, 0.7, normal.z);
+  vec3 material = falls < 0.0 ? vec3(1.0 + 0.8 * snow) : mix(leaves * 2.15, SNOW * 1.1, 0.75 * snow);
+  v_colour = material * brightness * sky;
   // The corners of a card come in the order 00, 10, 11, 01.
   int corner_of_card = gl_VertexID & 3;
   v_uv = vec3(corner_of_card == 1 || corner_of_card == 2, corner_of_card >= 2, floor(surface.w));
@@ -80,11 +82,12 @@ uniform bool u_smooth_edges;
 in highp vec3 v_uv;
 in vec3 v_colour;
 out vec4 fragColor;
+${hazeSource}
 
 void main() {
   vec4 picture = texture(u_pictures, v_uv);
   if (u_shadows) {
-    fragColor = vec4(0.0, 0.0, 0.0, picture.a * v_colour.r * 0.38);
+    fragColor = vec4(0.0, 0.0, 0.0, picture.a * v_colour.r * 0.38 * (1.0 - hazeHere()));
     return;
   }
   bool is_leaf = v_uv.z > ${PICTURES.indexOf('leaves')}.0 - 0.5;
@@ -102,7 +105,7 @@ void main() {
     : step(edge, picture.a);
   if (cover < 0.05) discard;
   // The colours are premultiplied by alpha.
-  fragColor = vec4(v_colour * picture.rgb / picture.a, cover);
+  fragColor = vec4(inHaze(v_colour * picture.rgb / picture.a), cover);
 }`
 
 export const createTreeProgram = (gl: WebGL2RenderingContext) =>

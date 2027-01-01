@@ -1,11 +1,11 @@
-import surfaces, { PATTERNS } from '../../data/surfaces'
-import { lightSource } from '../light/lightShader'
+import surfaces, { PATTERNS, snowLeft, soaksUp, type SurfaceName } from '../../data/surfaces'
+import { hazeSource, lightSource } from '../light/lightShader'
 import { createProgram } from '../webgl'
 import { PATTERN_METRES } from './groundPatterns'
 
 export const ATTRIBUTES = { a_position: 0, a_paint: 1 }
 
-const names = Object.keys(surfaces)
+const names = Object.keys(surfaces) as SurfaceName[]
 export const SURFACE_COUNT = names.length
 
 /** Pattern layer and contrast per surface; these never change. */
@@ -72,6 +72,10 @@ const vec3 SKY = vec3(0.62, 0.71, 0.79);
 const vec3 SUN = normalize(vec3(-0.45, -0.55, 0.7)); // y points south
 
 ${lightSource}
+${hazeSource}
+
+const float SNOW_LEFT[${SURFACE_COUNT}] = float[](${names.map((name) => (snowLeft[name] ?? 1).toFixed(2))});
+const float GETS_WET[${SURFACE_COUNT}] = float[](${names.map((name) => (soaksUp.includes(name) ? '0.0' : '1.0'))});
 
 float clouds(vec2 at) {
   return texture(u_textures, vec3(at, CLOUDS)).r;
@@ -127,7 +131,8 @@ vec3 water(vec3 base, float pixel) {
   float glint = pow(max(dot(reflect(-view, normal), SUN), 0.0), 90.0);
   // From above there is little reflection, so the sides of the waves also catch light.
   base *= 1.0 + clamp(dot(-wave, SUN.xy) * 2.8, -0.5, 1.1);
-  return mix(base, SKY, min(mirror, 0.7)) + vec3(1.0, 0.94, 0.82) * glint * 0.1;
+  vec3 sky = mix(vec3(0.68, 0.7, 0.72), SKY, u_sun);
+  return mix(base, sky, min(mirror, 0.7)) + vec3(1.0, 0.94, 0.82) * glint * 0.1 * u_sun;
 }
 
 void main() {
@@ -144,7 +149,18 @@ void main() {
     float contrast = v_pattern.y * 1.6 * (1.0 - smoothstep(0.06, 0.3, pixel));
     ground *= 1.0 + (grey - 0.5) * contrast;
   }
-  ground *= lightAt(v_ground, 0.0);
+  // Where little snow is left, it lies in patches.
+  float left = SNOW_LEFT[v_surface];
+  ground = mix(ground, SNOW * (0.94 + 0.12 * patches), u_snow * 0.92 * left * mix(smoothstep(0.35, 0.6, patches), 1.0, left));
+  float wet = u_wet * GETS_WET[v_surface];
+  ground *= (1.0 - 0.3 * wet) * lightAt(v_ground, 0.0);
+  if (wet > 0.0) {
+    vec3 view = normalize(u_eye - vec3(v_ground, 0.0));
+    float puddle = smoothstep(0.52, 0.6, 0.5 * clouds(v_ground / 23.0) + 0.5 * clouds(v_ground.yx / 7.0));
+    float mirror = 0.04 + 0.9 * pow(1.0 - view.z, 3.0);
+    ground = mix(ground, u_haze.rgb, wet * mirror * mix(0.35, 1.0, puddle));
+  }
+  ground = inHaze(ground);
   float alpha = visible * v_opacity * u_opacity;
   // Rails and kerbs thinner than a pixel would break up into dots.
   if (v_surface == ${names.indexOf('rail')}u) alpha *= 1.0 - smoothstep(0.06, 0.2, pixel);

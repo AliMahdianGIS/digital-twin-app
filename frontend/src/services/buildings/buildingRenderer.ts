@@ -1,7 +1,7 @@
-import type { Light } from '../../data/daylight'
 import type { GroundLook } from '../../data/seasons'
 import type { Box } from '../../entities/TreeData'
 import { boxDepth, mercatorPerMetreAt, POSITION_MAX, toPositionSteps } from '../camera'
+import type { MapLight } from '../daylight'
 import { createLightSetter } from '../light/lightShader'
 import type { StreetLamps } from '../light/streetLamps'
 import { prefersReducedMotion } from '../motion'
@@ -60,7 +60,7 @@ export type BuildingView = {
   /** Milliseconds since the last frame */
   elapsed: number
   ground: GroundLook
-  light: Light
+  light: MapLight
 }
 
 export type BuildingRenderer = ReturnType<typeof createBuildingRenderer>

@@ -1,5 +1,5 @@
 import { allWallStyles, type WallStyle } from '../../data/wallStyles'
-import { lightSource } from '../light/lightShader'
+import { hazeSource, lightSource } from '../light/lightShader'
 import { createProgram } from '../webgl'
 import { BLANK_WALL, DOOR_WALL, FACE_STEP, FACE_VALUES, ROOF, STEPPED_WALL } from './faceTable'
 import { FLAT_SLOPE } from './findRoofs'
@@ -59,9 +59,9 @@ vec3 tint(vec3 colour) {
   return colour * u_tint.z;
 }
 
-/** The same sun as for the trees: from the south-east; y points south. */
-float sunlightOn(vec3 normal) {
-  return 0.5 + 0.5 * dot(normal, normalize(vec3(0.5, 0.5, 0.7)));
+/** Snow slides off steep roofs, and lets a little of them through. */
+vec3 withSnow(vec3 roof, float facesUp) {
+  return mix(roof, SNOW, u_snow * 0.88 * smoothstep(0.25, 0.65, facesUp));
 }
 
 float roofLight(float sunlight) {
@@ -216,6 +216,7 @@ out vec4 fragColor;
 
 ${photoSource}
 ${colourSource}
+${hazeSource}
 /** The sharpest photo that is loaded here, up to this level. */
 vec4 sharpestPhoto(vec2 place, int best) {
   for (int level = ${PHOTO_LEVELS - 1}; level >= 0; level--) {
@@ -502,13 +503,13 @@ void main() {
     }
     vec3 detail = photo.a > 0.0 ? photo.rgb : even;
     vec3 roof = isFlat ? flatRoof(even, detail, onRoof, roofPixel) : slopedRoof(even, detail, normal, onRoof, roofPixel);
-    colour = tint(roof) * roofLight(sunlight);
+    colour = withSnow(tint(roof), normal.z) * roofLight(sunlight);
   } else if (v_kind == 3) {
-    colour = roofEdge(v_roof.z, acrossPixel) * roofLight(sunlight);
+    colour = withSnow(roofEdge(v_roof.z, acrossPixel), 1.0) * roofLight(sunlight);
   } else {
-    colour = PLAIN_ROOF * roofLight(sunlight);
+    colour = withSnow(PLAIN_ROOF, normal.z) * roofLight(sunlight);
   }
-  fragColor = vec4(colour * lightAt(v_photo, v_wall.y) + glow, 1.0);
+  fragColor = vec4(inHaze(colour * lightAt(v_photo, v_wall.y) + glow), 1.0);
 }`
 
 // In the distance: one colour per wall or roof, worked out per corner. Passing little on to the
@@ -553,7 +554,7 @@ void main() {
     float metres = float(build.x) * ${FACE_STEP};
     bool isFlat = normal.z > ${FLAT_SLOPE};
     colour = isFlat ? flatColour(seen, float(random) / 65536.0 > GRAVEL_FROM) : slopeColour(seen, redness(seen));
-    colour = tint(colour) * roofLight(sunlight);
+    colour = withSnow(tint(colour), normal.z) * roofLight(sunlight);
     share = photo.a > 0.0 && face != 0 ? photoShare(metres, isFlat) : 0.0;
   } else {
     int style = flags & 15;
@@ -575,14 +576,15 @@ in vec3 v_photo;
 out vec4 fragColor;
 ${photoSource}
 ${colourSource}
+${hazeSource}
 void main() {
   vec3 colour = v_colour.rgb;
   if (v_colour.a > 0.2) {
     vec4 sharp = photoAt(v_photo.xy, 1);
     vec4 photo = sharp.a > 0.0 ? sharp : photoAt(v_photo.xy, 0);
-    if (photo.a > 0.0) colour = mix(colour, tint(photo.rgb) * v_photo.z * u_light, v_colour.a);
+    if (photo.a > 0.0) colour = mix(colour, withSnow(tint(photo.rgb), 1.0) * v_photo.z * u_light, v_colour.a);
   }
-  fragColor = vec4(colour, 1.0);
+  fragColor = vec4(inHaze(colour), 1.0);
 }`
 
 /** Both programs use the same attributes at the same places, so that they can share vertex arrays. */

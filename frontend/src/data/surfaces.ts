@@ -38,6 +38,14 @@ const surfaces = {
   shade: { colours: [[0.05, 0.05, 0.07], [0.05, 0.05, 0.07]], pattern: 'grain', contrast: 0 },
 } satisfies Record<string, Surface>
 
+/** Share of the snow that stays on the surfaces that are not simply covered. */
+export const snowLeft: Partial<Record<SurfaceName, number>> = {
+  asphalt: 0.35, cyclePath: 0.25, cycleTiles: 0.35, tramway: 0.4, rail: 0.1, brick: 0.6, water: 0, shade: 0,
+}
+
+/** Surfaces that rain sinks into; the others get wet and mirror the sky. */
+export const soaksUp: SurfaceName[] = ['ballast', 'gravel', 'sand', 'earth', 'grass', 'shrubs', 'yard', 'water', 'shade']
+
 export type SurfaceName = keyof typeof surfaces
 
 /** What grows looks different through the year; the colours above are those of summer. */

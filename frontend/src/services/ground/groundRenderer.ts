@@ -1,7 +1,7 @@
-import type { Light } from '../../data/daylight'
 import type { Box } from '../../entities/TreeData'
 import type { Waves } from '../../data/waves'
 import { boxDepth, CITY, eyePosition, MERCATOR_PER_METRE, POSITION_MAX, toPositionSteps } from '../camera'
+import type { MapLight } from '../daylight'
 import { createLightSetter } from '../light/lightShader'
 import type { StreetLamps } from '../light/streetLamps'
 import { prefersReducedMotion } from '../motion'
@@ -45,7 +45,7 @@ export interface GroundView {
   opacity: number
   /** Two colours per surface, as r, g, b */
   colours: Float32Array
-  light: Light
+  light: MapLight
   waves: Waves
   /** Milliseconds since the last frame */
   elapsed: number
