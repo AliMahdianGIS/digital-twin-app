@@ -1,5 +1,5 @@
 import { allWallStyles, wallStyleOf } from '../../data/wallStyles'
-import { BLANK_WALL, type Corners, DOOR_WALL, FACE_VALUES, randomOf, toSteps } from './faceTable'
+import { BLANK_WALL, type Corners, DOOR_WALL, FACE_VALUES, randomOf, STEPPED_WALL, toSteps } from './faceTable'
 import { ROOF_SLOPE } from './findRoofs'
 
 // Puts the triangles of a tile together into whole walls and measures them, so that the shader can
@@ -7,9 +7,12 @@ import { ROOF_SLOPE } from './findRoofs'
 
 const SAME_DIRECTION = 0.995
 const SAME_PLANE = 0.2 // metres
+const LONG = 6 // metres; triangles from this length tell well which way a wall faces
 const END_ZONE = 0.35 // metres from the end of a wall in which its height is measured
 const TOUCHING = 0.5 // metres between the walls of neighbours
 const SAMPLE_STEP = 1 // metres
+const TOP_STEP = 0.5 // metres along a wall between the places where its top is measured
+const STEEPEST_GABLE = 3 // metres up per metre along; where the top rises faster, it has a step
 
 interface Plane {
   building: number
@@ -31,6 +34,10 @@ interface Wall {
   peak: number
   /** Height at the start and at the end */
   eaves: [number, number]
+  /** Height of the top at even distances along the wall; 0 where there is no wall */
+  tops: Float32Array
+  /** The top is not a straight line or a gable, so the eaves do not describe it. */
+  stepped: boolean
   blank: boolean
   door: boolean
 }
@@ -56,21 +63,32 @@ export function findWalls(corners: Corners, indices: ArrayLike<number>, yearOf: 
     else byBuilding.set(wall.plane.building, [wall])
   }
   const table = new Uint16Array((walls.length + 1) * FACE_VALUES)
+  const columnTops: number[] = [] // of stepped walls; they follow the walls in the table
   const directions = new Map<number, number>()
   for (const [building, own] of byBuilding) {
     const main = mainWall(own)
     if (main) directions.set(building, Math.atan2(main.plane.normalY, main.plane.normalX))
-    const height = main ? Math.min(...main.eaves) : 0
+    const height = main ? usualHeight(main) : 0
     const style = wallStyleOf(yearOf(building), height)
     const typical = allWallStyles[style].storey
     const storeys = Math.max(1, Math.round(height / typical))
     const storey = Math.min(4.5, Math.max(2.4, height / storeys))
     addDoors(own, main)
-    for (const wall of own) writeTable(table, wall, style, storey, building)
+    for (const wall of own) {
+      const firstTop = table.length + columnTops.length
+      if (wall.stepped && !wall.blank) columnTops.push(...topsPerColumn(wall, style))
+      writeTable(table, wall, style, storey, building, firstTop)
+    }
   }
 
+  // Whole faces, because the roofs come next.
+  const all = new Uint16Array(table.length + Math.ceil(columnTops.length / FACE_VALUES) * FACE_VALUES)
+  all.set(table)
+  all.set(columnTops, table.length)
+
   return {
-    table,
+    /** Measurements of the walls, then the heights per window column of stepped walls */
+    table: all,
     /** The number of the wall of each triangle, or 0 */
     faceOfTriangle,
     /** Which way the main wall of a building faces, in radians */
@@ -84,16 +102,24 @@ export function findWalls(corners: Corners, indices: ArrayLike<number>, yearOf: 
 }
 
 /** Triangles of one building that lie in the same upright plane. */
-function findPlanes({ x, y, normals, building }: Corners, indices: ArrayLike<number>) {
+function findPlanes(corners: Corners, indices: ArrayLike<number>) {
+  const { x, y, normals, building } = corners
   const planes: Plane[] = []
   const byBuilding = new Map<number, Plane[]>()
+  const long: { index: number; length: number }[] = []
+  const short: number[] = []
   for (let i = 0; i < indices.length; i += 3) {
+    const n = indices[i] * 3
+    if (Math.abs(normals[n + 2]) > ROOF_SLOPE * 127 || (normals[n] === 0 && normals[n + 1] === 0)) continue
+    const length = levelLength(corners, indices, i)
+    if (length > LONG) long.push({ index: i, length })
+    else short.push(i)
+  }
+  // The longest first, so that they decide which way a plane faces.
+  long.sort((a, b) => b.length - a.length)
+  for (const i of [...long.map(({ index }) => index), ...short]) {
     const a = indices[i]
-    if (Math.abs(normals[a * 3 + 2]) > ROOF_SLOPE * 127) continue
-    const length = Math.hypot(normals[a * 3], normals[a * 3 + 1])
-    if (length === 0) continue
-    const normalX = normals[a * 3] / length
-    const normalY = normals[a * 3 + 1] / length
+    const [normalX, normalY] = facingOf(corners, indices, i)
     let own = byBuilding.get(building[a])
     if (!own) byBuilding.set(building[a], (own = []))
     // Backwards, because triangles of one wall tend to follow each other.
@@ -119,6 +145,36 @@ function findPlanes({ x, y, normals, building }: Corners, indices: ArrayLike<num
   return planes
 }
 
+/** The longest side of a triangle as seen from above, in metres. */
+function levelLength({ x, y }: Corners, indices: ArrayLike<number>, first: number) {
+  const [a, b, c] = [indices[first], indices[first + 1], indices[first + 2]]
+  return Math.max(
+    Math.hypot(x[b] - x[a], y[b] - y[a]),
+    Math.hypot(x[c] - x[b], y[c] - y[b]),
+    Math.hypot(x[a] - x[c], y[a] - y[c]),
+  )
+}
+
+/**
+ * Which way an upright triangle faces, seen from above. The normals of the tile are rounded to half
+ * a degree, almost a metre at the end of a long wall, so the corners tell it better.
+ */
+function facingOf({ x, y, height, normals }: Corners, indices: ArrayLike<number>, first: number) {
+  const [a, b, c] = [indices[first], indices[first + 1], indices[first + 2]]
+  const roundedX = normals[a * 3], roundedY = normals[a * 3 + 1]
+  const rounded = Math.hypot(roundedX, roundedY)
+  const ux = x[b] - x[a], uy = y[b] - y[a], uz = height[b] - height[a]
+  const vx = x[c] - x[a], vy = y[c] - y[a], vz = height[c] - height[a]
+  const crossX = uy * vz - uz * vy
+  const crossY = uz * vx - ux * vz
+  const length = Math.hypot(crossX, crossY)
+  const agreement = (crossX * roundedX + crossY * roundedY) / (length * rounded)
+  // Slivers have no clear direction of their own.
+  if (!(Math.abs(agreement) > SAME_DIRECTION)) return [roundedX / rounded, roundedY / rounded]
+  const scale = Math.sign(agreement) / length
+  return [crossX * scale, crossY * scale]
+}
+
 /** A plane can hold several walls with open space between them, such as the two wings of a U. */
 function splitPlane(
   plane: Plane,
@@ -132,7 +188,7 @@ function splitPlane(
   for (const { index, from, to } of plane.triangles) {
     let wall = walls.length > first ? walls[walls.length - 1] : undefined
     if (!wall || from > wall.to + 0.05) {
-      wall = { number: walls.length + 1, plane, from, to, base: Infinity, peak: 0, eaves: [0, 0], blank: false, door: false }
+      wall = { number: walls.length + 1, plane, from, to, base: Infinity, peak: 0, eaves: [0, 0], tops: NO_TOPS, stepped: false, blank: false, door: false }
       walls.push(wall)
     }
     wall.to = Math.max(wall.to, to)
@@ -150,7 +206,63 @@ function splitPlane(
       if (along > wall.to - END_ZONE) wall.eaves[1] = Math.max(wall.eaves[1], z)
     }
   }
+  for (let i = first; i < walls.length; i++) {
+    walls[i].tops = new Float32Array(Math.max(1, Math.round(width(walls[i]) / TOP_STEP)))
+  }
+  for (const { index } of plane.triangles) {
+    const wall = walls[faceOfTriangle[index / 3] - 1]
+    const step = width(wall) / wall.tops.length
+    for (let k = 0; k < 3; k++) {
+      const a = indices[index + k]
+      const b = indices[index + ((k + 1) % 3)]
+      const alongA = alongPlane(plane, x[a], y[a]) - wall.from
+      const alongB = alongPlane(plane, x[b], y[b]) - wall.from
+      if (alongA === alongB) continue
+      // The places that lie between the two ends of this side
+      const start = Math.max(0, Math.ceil(Math.min(alongA, alongB) / step - 0.5))
+      const end = Math.min(wall.tops.length - 1, Math.floor(Math.max(alongA, alongB) / step - 0.5))
+      for (let i = start; i <= end; i++) {
+        const share = ((i + 0.5) * step - alongA) / (alongB - alongA)
+        wall.tops[i] = Math.max(wall.tops[i], height[a] + (height[b] - height[a]) * share)
+      }
+    }
+  }
+  for (let i = first; i < walls.length; i++) walls[i].stepped = isStepped(walls[i])
 }
+
+function isStepped(wall: Wall) {
+  const { eaves: [left, right], tops } = wall
+  const step = width(wall) / tops.length
+  const isGable = Math.abs(left - right) < 1 && tops.every((top) => top > Math.min(left, right) - 0.5)
+  let previous = left
+  for (let i = 0; i <= tops.length; i++) {
+    const top = i < tops.length ? tops[i] : right
+    if (Math.abs(top - previous) > STEEPEST_GABLE * step + 0.5) return true
+    const straight = left + ((right - left) * (i + 0.5)) / tops.length
+    if (!isGable && i < tops.length && Math.abs(top - straight) > 0.5) return true
+    previous = top
+  }
+  return false
+}
+
+/** Up to where windows fit in each column, in steps. The shader divides a wall into the same columns. */
+function topsPerColumn(wall: Wall, style: number) {
+  const { bay, window } = allWallStyles[style]
+  const columns = Math.max(1, Math.floor((width(wall) - 0.2) / bay + 0.35))
+  const perColumn = wall.tops.length / columns
+  const half = (window.width / 2 / width(wall)) * wall.tops.length
+  const heights = Array.from({ length: columns }, (_, column) => {
+    const middle = (column + 0.5) * perColumn
+    const start = Math.max(0, Math.floor(middle - half))
+    return toSteps(Math.min(...wall.tops.subarray(start, Math.max(start + 1, Math.ceil(middle + half)))))
+  })
+  // One spare, because the shader has a rounded width and may count one column more.
+  return [...heights, heights[columns - 1]]
+}
+
+/** Height of most of the wall, without stair towers and low ends. */
+const usualHeight = ({ stepped, eaves, tops }: Wall) =>
+  stepped ? tops.slice().sort()[tops.length >> 1] : Math.min(...eaves)
 
 /** Walls against those of the neighbours have no windows, also where they rise above a lower house. */
 function markSharedWalls(walls: Wall[]) {
@@ -209,11 +321,13 @@ function markSharedWalls(walls: Wall[]) {
   })
 }
 
+const NO_TOPS = new Float32Array(0)
+
 const width = (wall: Wall) => wall.to - wall.from
 
 /** The widest wall on the ground that is not shared; otherwise the widest of all. */
 function mainWall(walls: Wall[]) {
-  const standing = walls.filter((wall) => wall.base < 1 && Math.min(...wall.eaves) > 2)
+  const standing = walls.filter((wall) => wall.base < 1 && usualHeight(wall) > 2)
   const free = standing.filter((wall) => !wall.blank)
   const widest = (list: Wall[]) =>
     list.reduce<Wall | undefined>((best, wall) => (best && width(best) >= width(wall) ? best : wall), undefined)
@@ -234,15 +348,19 @@ function addDoors(walls: Wall[], main: Wall | undefined) {
   if (widest && width(widest) > width(main) / 2) widest.door = true
 }
 
-function writeTable(table: Uint16Array, wall: Wall, style: number, storey: number, building: number) {
+/** @param firstTop where the heights per column of a stepped wall start in the table */
+function writeTable(
+  table: Uint16Array, wall: Wall, style: number, storey: number, building: number, firstTop: number,
+) {
+  const hasTops = wall.stepped && !wall.blank
   table.set(
     [
       toSteps(width(wall)),
-      toSteps(wall.eaves[0]),
-      toSteps(wall.eaves[1]),
+      hasTops ? firstTop & 65535 : toSteps(wall.eaves[0]),
+      hasTops ? firstTop >>> 16 : toSteps(wall.eaves[1]),
       toSteps(wall.base),
       toSteps(wall.peak),
-      style + (wall.blank ? BLANK_WALL : 0) + (wall.door ? DOOR_WALL : 0),
+      style + (wall.blank ? BLANK_WALL : 0) + (wall.door ? DOOR_WALL : 0) + (hasTops ? STEPPED_WALL : 0),
       toSteps(storey),
       randomOf(building),
     ],

@@ -1,6 +1,6 @@
 import { allWallStyles, type WallStyle } from '../../data/wallStyles'
 import { createProgram } from '../webgl'
-import { BLANK_WALL, DOOR_WALL, FACE_STEP, ROOF } from './faceTable'
+import { BLANK_WALL, DOOR_WALL, FACE_STEP, FACE_VALUES, ROOF, STEPPED_WALL } from './faceTable'
 import { FLAT_SLOPE } from './findRoofs'
 import { HEIGHT_STEP } from './readTile'
 import { PHOTO_LEVELS, PHOTO_PIXELS, PHOTO_SPAN } from './roofPhotos'
@@ -142,6 +142,7 @@ flat out vec2 v_panes;
 out vec3 v_roof; // metres from the sample point, and from the outside of a raised edge
 flat out vec4 v_roof_face; // lowest, highest, size, direction
 flat out vec4 v_sample; // sample point in photo tiles, and photo tiles per metre
+flat out highp int v_tops; // where the heights per column of a stepped wall start, or -1
 flat out int v_kind; // 0 other, 1 wall, 2 roof, 3 raised edge of a flat roof
 ${wallSource}
 void main() {
@@ -171,6 +172,7 @@ void main() {
   );
   v_sample = vec4(u_photo_area.xy + samplePoint * u_photo_area.zw, u_photo_area.zw / u_metres);
   v_size = vec4(size) * ${FACE_STEP};
+  v_tops = (flags & ${STEPPED_WALL}) != 0 ? int(size.y | (size.z << 16)) : -1;
   v_build = vec4(
     float(build.x) * ${FACE_STEP},
     float(build.z) * ${FACE_STEP},
@@ -199,7 +201,9 @@ flat in vec2 v_panes;
 in vec3 v_roof;
 flat in vec4 v_roof_face;
 flat in vec4 v_sample;
+flat in highp int v_tops;
 flat in int v_kind;
+uniform highp usampler2D u_faces;
 out vec4 fragColor;
 
 ${photoSource}
@@ -268,6 +272,14 @@ vec3 brickwork(vec2 p, vec2 pixel) {
   return colour;
 }
 
+/** Height of a stepped wall at one of its columns. */
+float topOf(int column) {
+  highp int value = v_tops + column;
+  highp int texel = value / 4;
+  const highp int WIDTH = ${(FACES_PER_ROW * FACE_VALUES) / 4};
+  return float(texelFetch(u_faces, ivec2(texel % WIDTH, texel / WIDTH), 0)[value % 4]) * ${FACE_STEP};
+}
+
 /** Brick or plaster with windows and doors, before sunlight. */
 vec3 wallColour(vec2 p, vec2 pixel) {
   float width = v_size.x;
@@ -283,10 +295,11 @@ vec3 wallColour(vec2 p, vec2 pixel) {
   bool isBlank = v_build.w == 1.0;
   if (isBlank || width < 1.5) return wall;
   float band = box(vec2(0.0, p.y - lowestEave + 0.16), vec2(1e3, 0.16), pixel);
-  bool isLevel = peak - lowestEave < 0.5 && lowestEave - base > 2.6;
+  bool isStepped = v_tops >= 0;
+  bool isLevel = !isStepped && peak - lowestEave < 0.5 && lowestEave - base > 2.6;
   if (isLevel) wall = mix(wall, v_frame.rgb * 0.92, band * v_frame.a);
 
-  // Whole windows, spread evenly over the wall.
+  // Whole windows, spread evenly over the wall; topsPerColumn in findWalls.ts counts them the same way.
   float bays = max(1.0, floor((width - 0.2) / v_window.x + 0.35));
   float bay = width / bays;
   vec2 size = vec2(min(v_window.y, bay - 0.5), min(v_window.z, storey - v_window.w - 0.35));
@@ -294,14 +307,14 @@ vec3 wallColour(vec2 p, vec2 pixel) {
   float column = clamp(floor(p.x / bay), 0.0, bays - 1.0);
   float row = max(0.0, floor(p.y / storey));
   float floorHeight = row * storey;
-  float eave = mix(v_size.y, v_size.z, (column + 0.5) / bays);
+  float eave = isStepped ? topOf(int(column)) : mix(v_size.y, v_size.z, (column + 0.5) / bays);
   vec2 cell = vec2(bay, storey);
   vec2 at = vec2(p.x - (column + 0.5) * bay, p.y - floorHeight);
   bool fits = floorHeight + sill + size.y + 0.12 < eave && floorHeight + sill > base && size.x > 0.45;
 
   // One small window in the top of a gable.
   float highestEave = max(v_size.y, v_size.z);
-  bool isGable = peak - highestEave > 2.2 && highestEave - lowestEave < 1.0 && width > 3.2;
+  bool isGable = !isStepped && peak - highestEave > 2.2 && highestEave - lowestEave < 1.0 && width > 3.2;
   if (!fits && isGable && p.y > highestEave) {
     fits = true;
     at = vec2(p.x - width * 0.5, p.y - highestEave);

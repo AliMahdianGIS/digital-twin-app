@@ -59,7 +59,7 @@ No backend: the browser loads vector tiles of the BGT, the national large-scale 
 - **Species rules**: the first match wins, so exceptions go before their genus. Run `import_trees` again after changing them, since the results are stored in the table.
 - **Binary format**: the view and its docstring, `decodeTrees.ts` (including the grid constants), the attributes in `treeRenderer.ts` and the decoding in `treeShaders.ts`.
 - **Map area**: `MAP_BOUNDS` in `views.py` and `frontend/src/data/mapBounds.ts`.
-- **Building vertices**: the layout at `VERTEX_BYTES` in `readTile.ts` and the attributes in `buildingRenderer.ts`. The table of walls and roofs: `faceTable.ts`, `findWalls.ts`, `findRoofs.ts` and the vertex shader.
+- **Building vertices**: the layout at `VERTEX_BYTES` in `readTile.ts` and the attributes in `buildingRenderer.ts`. The table of walls and roofs: `faceTable.ts`, `findWalls.ts`, `findRoofs.ts` and the shaders. Window columns are counted in both `topsPerColumn` and `wallColour`.
 - **Ground vertices**: the layout at `VERTEX_BYTES` in `readGround.ts` and the attributes in `groundRenderer.ts`.
 - **Ground tint**: `tint` in `buildingShaders.ts` repeats MapLibre's raster sums for the properties in `GroundLook`.
 - After changing the format or the area, raise the version in `trees_etag`, or browsers keep using their cached copy.

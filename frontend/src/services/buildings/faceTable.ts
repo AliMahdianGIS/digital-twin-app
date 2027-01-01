@@ -6,6 +6,8 @@
 //   roof   sample x       sample y       lowest         highest size flags  direction       random
 //
 // Measurements are in steps of FACE_STEP metres; the sample point is in position steps of the tile.
+// A stepped wall has no eaves, but the place in the table (low and high part) where its heights per
+// window column start. Those lie between the walls and the roofs.
 // Number 0 is for everything else, such as the underside of a balcony.
 
 export const FACE_VALUES = 8
@@ -15,6 +17,8 @@ export const FACE_STEP = 0.01
 export const BLANK_WALL = 16
 export const DOOR_WALL = 32
 export const ROOF = 64
+/** Its top has steps, such as a stair tower or a lower wing. */
+export const STEPPED_WALL = 128
 
 /** Set in the face number of corners that belong to the raised edge of a flat roof. */
 export const ROOF_EDGE = 0x80000000
