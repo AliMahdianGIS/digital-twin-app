@@ -1,4 +1,5 @@
 import treeKinds from '../../data/treeKinds'
+import { createProgram } from '../webgl'
 import { PICTURE_SIZE, PICTURES } from './treePictures'
 
 const vertexSource = `#version 300 es
@@ -100,22 +101,5 @@ void main() {
   fragColor = vec4(v_colour * picture.rgb / picture.a, cover);
 }`
 
-export function createTreeProgram(gl: WebGL2RenderingContext) {
-  const program = gl.createProgram()
-  for (const [type, source] of [
-    [gl.VERTEX_SHADER, vertexSource],
-    [gl.FRAGMENT_SHADER, fragmentSource],
-  ] as const) {
-    const shader = gl.createShader(type)!
-    gl.shaderSource(shader, source)
-    gl.compileShader(shader)
-    gl.attachShader(program, shader)
-    gl.deleteShader(shader) // freed together with the program
-  }
-  gl.linkProgram(program)
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-    const shaderLogs = gl.getAttachedShaders(program)?.map((s) => gl.getShaderInfoLog(s))
-    throw new Error(`Tree shader failed: ${gl.getProgramInfoLog(program)} ${shaderLogs}`)
-  }
-  return program
-}
+export const createTreeProgram = (gl: WebGL2RenderingContext) =>
+  createProgram(gl, 'Tree', vertexSource, fragmentSource)

@@ -4,9 +4,11 @@ import 'maplibre-gl/dist/maplibre-gl.css'
 // MapLibre 6 looks for its worker next to its own file, which breaks once Vite bundles it.
 // Hand Vite the worker file so it is served in dev and copied into the build.
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url'
+import mapBounds from '../data/mapBounds'
 import mapStyles from '../data/mapStyles'
 import seasons, { type GroundLook } from '../data/seasons'
 import useTrees from '../hooks/useTrees'
+import { createBuildingLayer } from '../services/buildings/buildingLayer'
 import { resolveSeason } from '../services/season'
 import { createTreeLayer, type TreeLayer } from '../services/trees/treeLayer'
 import useMapStore from '../store'
@@ -28,7 +30,7 @@ const MapView = () => {
   const { data: trees, error } = useTrees()
 
   useEffect(() => {
-    const { mode, treesVisible, season } = useMapStore.getState()
+    const { mode, buildingsVisible, treesVisible, season } = useMapStore.getState()
     const map = new Map({
       container: container.current!,
       style: mapStyles[mode],
@@ -37,18 +39,18 @@ const MapView = () => {
       pitch: 60,
       canvasContextAttributes: { antialias: true }, // smooth edges on the leaves
       bearing: -20,
-      maxBounds: [
-        [4.72, 52.27],
-        [5.08, 52.44],
-      ],
+      maxBounds: mapBounds,
     })
+    const buildings = createBuildingLayer(buildingsVisible, resolveSeason(season))
     const layer = createTreeLayer(treesVisible, resolveSeason(season))
     treeLayer.current = layer
-    // Switching style removes custom layers, so add the trees after every style load.
+    // Switching style removes custom layers, so add them after every style load.
     // They belong to the realistic view only, recognised by its aerial photo.
     map.on('style.load', () => {
       if (!map.getSource('aerial')) return
       setGroundLook(map, seasons[layer.season].ground)
+      // Buildings first: the soft edges of leaves blend with what is already drawn.
+      map.addLayer(buildings)
       map.addLayer(layer)
     })
     const unsubscribe = useMapStore.subscribe((state, previous) => {
@@ -56,9 +58,11 @@ const MapView = () => {
         // Without diff: false, MapLibre may patch the old style and never fire style.load.
         map.setStyle(mapStyles[state.mode], { diff: false })
       }
+      buildings.enabled = state.buildingsVisible
       layer.enabled = state.treesVisible
       if (state.season !== previous.season) {
         layer.season = resolveSeason(state.season)
+        buildings.season = layer.season
         setGroundLook(map, seasons[layer.season].ground)
       }
       map.triggerRepaint()

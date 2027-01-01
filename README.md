@@ -1,7 +1,7 @@
 # Digital Twin Amsterdam
 
 A live 3D map of Amsterdam, inspired by [ovnl.app](https://ovnl.app/).
-Currently: a Django backend with a PostGIS database and a React frontend showing a 3D MapLibre map of Amsterdam with its registered trees.
+Currently: a Django backend with a PostGIS database and a React frontend showing a 3D MapLibre map of Amsterdam with its buildings and registered trees.
 
 See [FEATURES.md](FEATURES.md) for the full feature reference.
 
@@ -21,11 +21,11 @@ In `frontend/src/`:
 ```
 main.tsx      Providers: React Query and React Router
 routes.tsx    Which page belongs to which URL
-store.ts      Zustand store with the choices made in the interface (map style, season, trees on/off)
+store.ts      Zustand store with the choices made in the interface (map style, season, buildings and trees on/off)
 pages/        One component per route, shown inside Layout; pages only arrange components
 components/   Everything on screen; reads the store and the hooks directly, one component per file
 hooks/        One React Query hook per backend resource, such as useTrees
-services/     Code without React: api-client.ts (Axios), season.ts (calendar) and trees/ (WebGL drawing)
+services/     Code without React: api-client.ts (Axios), season.ts (calendar), buildings/ and trees/ (WebGL drawing)
 entities/     Types of the data from the backend
 data/         Fixed data, such as the base map styles, the kinds and forms of trees and the look of each season
 ```
@@ -120,6 +120,21 @@ All blossom trees bloom together in spring, although in reality they take turns 
 
 A crown is made of loose clumps of small leaves, lit from the south-east, with a soft shadow on the ground.
 All forms have the same number of triangles and share one texture and the same two draw calls per group of trees (shadows and trees), so more variety does not make the map slower.
+
+### Buildings
+
+Every building with its real roof shape, from [3DBAG](https://3dbag.nl/) (level of detail 2.2, CC BY 4.0).
+The roofs are drawn in code: tiles, slates or metal on slopes, gravel or bitumen on flat roofs. The PDOK aerial photo gives each roof face its colour, and large flat roofs also show part of the photo itself.
+The walls are made up, as there are no photos of them: brick or plaster with windows and doors, in a style that follows the year of construction. Walls shared with a neighbour stay blank.
+They show in the Realistic view from zoom 14; the Buildings button turns them on and off, and the choice is remembered.
+
+- The browser loads the tiles near the map centre straight from `data.3dbag.nl`; the backend is not involved. A tile in the centre is up to 9 MB, so the first visit takes a while on a slow connection. After that they come from the browser's cache.
+- Drawing: `frontend/src/services/buildings/` (custom WebGL2 layer)
+- Far away, buildings get one colour per wall and roof, and lose chimneys and other small parts: `FAR_BELOW` in `buildingRenderer.ts` sets from where, and a higher value makes the map faster
+- Roof materials: `slopedRoof` and `flatRoof` in `frontend/src/services/buildings/buildingShaders.ts`
+- Styles of walls (brick colours, windows, doors per period): `frontend/src/data/wallStyles.ts`
+- The 3DBAG version is fixed in `tileIndex.ts`; change it there to get newer buildings.
+- The map is flat, so each building stands on its own lowest point.
 
 ### Trees
 

@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import type { MapMode } from './data/mapStyles'
 import seasons, { type SeasonChoice } from './data/seasons'
 
+const BUILDINGS_KEY = 'buildings' // localStorage: 'off' hides the buildings
 const TREES_KEY = 'trees' // localStorage: 'off' hides the trees
 const SEASON_KEY = 'season' // localStorage: a season; anything else means live
 
@@ -12,18 +13,25 @@ function savedSeason(): SeasonChoice {
 
 interface MapStore {
   mode: MapMode
+  buildingsVisible: boolean
   treesVisible: boolean
   season: SeasonChoice
   setMode: (mode: MapMode) => void
+  setBuildingsVisible: (buildingsVisible: boolean) => void
   setTreesVisible: (treesVisible: boolean) => void
   setSeason: (season: SeasonChoice) => void
 }
 
 const useMapStore = create<MapStore>((set) => ({
   mode: 'realistic',
+  buildingsVisible: localStorage.getItem(BUILDINGS_KEY) !== 'off',
   treesVisible: localStorage.getItem(TREES_KEY) !== 'off',
   season: savedSeason(),
   setMode: (mode) => set({ mode }),
+  setBuildingsVisible: (buildingsVisible) => {
+    localStorage.setItem(BUILDINGS_KEY, buildingsVisible ? 'on' : 'off')
+    set({ buildingsVisible })
+  },
   setTreesVisible: (treesVisible) => {
     localStorage.setItem(TREES_KEY, treesVisible ? 'on' : 'off')
     set({ treesVisible })

@@ -3,8 +3,8 @@ import treeForms from '../../data/treeForms'
 import treeKinds from '../../data/treeKinds'
 import type TreeData from '../../entities/TreeData'
 import type { Cell } from '../../entities/TreeData'
-import { boxDepth, mercatorPerMetreAt, toPositionSteps } from './treeCamera'
-import { POSITION_MAX } from './decodeTrees'
+import { boxDepth, mercatorPerMetreAt, POSITION_MAX, toPositionSteps } from '../camera'
+import { resetPixelStore } from '../webgl'
 import { buildTreeModel, cardCount, CORNERS_PER_CARD, type Detail, FLOATS_PER_CORNER } from './treeModel'
 import { drawPicture, PICTURE_SIZE, PICTURES } from './treePictures'
 import { createTreeProgram } from './treeShaders'
@@ -13,11 +13,20 @@ import { createTreeProgram } from './treeShaders'
 // vertex shader looks up the form of each tree. So a group of trees takes one draw call for shadows and one for trees.
 
 const MAX_TREES = 40_000
-// Trees smaller than this on screen use the far model, which has far fewer triangles.
-const FAR_PIXELS_PER_METRE = 1.2
+const TALLEST_TREE = 30 // metres
 
-const NEAR: Detail = { clumps: 10, leavesPerClump: 5, branchCards: 10, cardScale: 0.95 }
-const FAR: Detail = { clumps: 6, leavesPerClump: 2, branchCards: 4, cardScale: 1.35 }
+/**
+ * Models from near to far; a tree gets the first one it is large enough for, in pixels per metre.
+ * The fewer cards, the larger they are, so that the crown stays equally full.
+ */
+const MODELS: { from: number; detail: Detail }[] = [
+  { from: 3.5, detail: { clumps: 10, leavesPerClump: 5, branchCards: 10, cardScale: 0.95 } },
+  { from: 1.2, detail: { clumps: 9, leavesPerClump: 3, branchCards: 7, cardScale: 1.12 } },
+  { from: 0.8, detail: { clumps: 6, leavesPerClump: 2, branchCards: 4, cardScale: 1.35 } },
+  { from: 0, detail: { clumps: 6, leavesPerClump: 1, branchCards: 3, cardScale: 1.6 } },
+]
+
+const totalCards = MODELS.reduce((sum, { detail }) => sum + cardCount(detail), 0)
 
 /** Part of the index buffer; start is in bytes. */
 type IndexRange = { start: number; count: number }
@@ -123,8 +132,8 @@ export function createTreeRenderer(gl: WebGL2RenderingContext, data: TreeData) {
       gl.depthMask(true)
       if (antialiased) gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE)
       for (const { cell, count, depth } of runs) {
-        const isFar = depth > 0 && pixelScale / depth < FAR_PIXELS_PER_METRE
-        drawCell(cell, count, isFar ? indices.far : indices.near)
+        const pixelsPerMetre = depth > 0 ? pixelScale / depth : Infinity
+        drawCell(cell, count, indices.models[MODELS.findIndex(({ from }) => pixelsPerMetre >= from)])
       }
       gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE)
       gl.bindVertexArray(null)
@@ -145,7 +154,7 @@ export function createTreeRenderer(gl: WebGL2RenderingContext, data: TreeData) {
 function pickTrees(cells: Cell[], matrix: Float64Array) {
   const runs: Run[] = []
   for (const cell of cells) {
-    const depth = boxDepth(matrix, cell.box)
+    const depth = boxDepth(matrix, cell.box, TALLEST_TREE)
     if (depth !== null) runs.push({ cell, depth, count: cell.count })
   }
   runs.sort((a, b) => a.depth - b.depth)
@@ -159,9 +168,8 @@ function pickTrees(cells: Cell[], matrix: Float64Array) {
 
 /** Two triangles per card, sharing corners so the GPU works out each corner once. */
 function uploadIndices(gl: WebGL2RenderingContext) {
-  const nearCards = cardCount(NEAR)
-  const farCards = cardCount(FAR)
-  const indices = Array.from({ length: nearCards + farCards }, (_, card) =>
+  const cards = MODELS.map(({ detail }) => cardCount(detail))
+  const indices = Array.from({ length: totalCards }, (_, card) =>
     [0, 1, 2, 0, 2, 3].map((corner) => card * CORNERS_PER_CARD + corner),
   ).flat()
   const buffer = gl.createBuffer()
@@ -172,18 +180,22 @@ function uploadIndices(gl: WebGL2RenderingContext) {
     start: firstCard * 6 * Uint16Array.BYTES_PER_ELEMENT,
     count: cards * 6,
   })
+  let first = 0
   return {
     buffer,
     shadow: range(0, 1),
-    near: range(1, nearCards - 1),
-    far: range(nearCards + 1, farCards - 1),
+    models: cards.map((count) => {
+      const model = range(first + 1, count - 1)
+      first += count
+      return model
+    }),
   }
 }
 
-/** One row per form: the corners of its near model, then those of its far model. */
+/** One row per form: the corners of its models, in the order of MODELS. */
 function uploadModels(gl: WebGL2RenderingContext) {
-  const rows = treeForms.map((form) => [...buildTreeModel(form, NEAR), ...buildTreeModel(form, FAR)])
-  const corners = (cardCount(NEAR) + cardCount(FAR)) * CORNERS_PER_CARD
+  const rows = treeForms.map((form) => MODELS.flatMap(({ detail }) => buildTreeModel(form, detail)))
+  const corners = totalCards * CORNERS_PER_CARD
   const width = (corners * FLOATS_PER_CORNER) / 4 // a pixel holds 4 floats
   const texture = gl.createTexture()
   gl.activeTexture(gl.TEXTURE0)
@@ -235,10 +247,4 @@ function uploadPictures(gl: WebGL2RenderingContext) {
   gl.texParameteri(target, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
   gl.texParameteri(target, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
   return texture
-}
-
-/** MapLibre leaves these set between its own uploads. */
-function resetPixelStore(gl: WebGL2RenderingContext) {
-  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false)
-  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false)
 }

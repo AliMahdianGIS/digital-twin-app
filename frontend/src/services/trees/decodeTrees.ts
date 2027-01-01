@@ -8,8 +8,6 @@ const POSITION_BYTES = 2 * Uint16Array.BYTES_PER_ELEMENT
 const HEIGHT_BYTES = 1
 const STYLE_BYTES = 1
 
-/** Positions run from 0 to this across the area, on both axes. */
-export const POSITION_MAX = 65535
 // The backend sorts trees by a grid of 64 x 64 cells, each 1024 position steps wide.
 const CELL_SHIFT = 10
 const CELLS_PER_ROW = 64
