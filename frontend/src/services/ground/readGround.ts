@@ -17,6 +17,7 @@ export interface GroundMesh {
   indices: Uint32Array
   /** The indices start with those of the whole tile. After these come the same without thin lines. */
   fullCount: number
+  hasWater: boolean
 }
 
 type Point = [number, number]
@@ -190,6 +191,7 @@ function buildMesh(shapes: Shape[]): GroundMesh {
     vertices: vertices.buffer as ArrayBuffer,
     indices: new Uint32Array([...all, ...withoutLines]),
     fullCount: all.length,
+    hasWater: shapes.some(({ surface }) => surface === 'water'),
   }
 }
 

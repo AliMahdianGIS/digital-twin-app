@@ -1,4 +1,5 @@
 import type { Box } from '../../entities/TreeData'
+import type { Waves } from '../../data/waves'
 import { boxDepth, eyePosition, mercatorPerMetreAt, POSITION_MAX, toPositionSteps } from '../camera'
 import { prefersReducedMotion } from '../motion'
 import { isSmallScreen } from '../screen'
@@ -12,6 +13,8 @@ import { type GroundMesh, TILE_STEPS, VERTEX_BYTES } from './readGround'
 const RADIUS = isSmallScreen() ? 450 : 900 // metres
 const MAX_KEPT = isSmallScreen() ? 50 : 140
 const NO_LINES_BELOW = 0.9 // CSS pixels per metre; the shader has faded thin lines by then
+const WAVES_ABOVE = 2 // CSS pixels per metre; waves of normal length are too small to see below this
+const WAVE_FRAME_MS = 33 // flowing water redraws the whole map, so not at full speed
 const UPLOADS_PER_FRAME = 4
 const APPEAR_MS = 450
 const TILES = 2 ** GROUND_ZOOM
@@ -27,6 +30,7 @@ interface LoadedTile {
   buffers: WebGLBuffer[]
   fullCount: number // indices of the whole tile
   plainCount: number // the ones after that, without thin lines
+  hasWater: boolean
   shown: number // 0 invisible, 1 covers the photo
   lastUsed: number
 }
@@ -39,6 +43,7 @@ export interface GroundView {
   opacity: number
   /** Two colours per surface, as r, g, b */
   colours: Float32Array
+  waves: Waves
   /** Milliseconds since the last frame */
   elapsed: number
 }
@@ -57,6 +62,7 @@ export function createGroundRenderer(gl: WebGL2RenderingContext, repaint: () => 
     centre: uniform('u_centre'),
     opacity: uniform('u_opacity'),
     time: uniform('u_time'),
+    waves: uniform('u_waves'),
   }
   gl.useProgram(program)
   gl.uniform2fv(uniform('u_patterns'), surfacePatterns)
@@ -75,8 +81,9 @@ export function createGroundRenderer(gl: WebGL2RenderingContext, repaint: () => 
   const loaded = new Map<string, LoadedTile | null>() // null where the BGT has nothing
   let frame = 0
   let time = 0
+  let nextWave: ReturnType<typeof setTimeout> | undefined
 
-  function upload({ vertices, indices, fullCount }: GroundMesh): LoadedTile {
+  function upload({ vertices, indices, fullCount, hasWater }: GroundMesh): LoadedTile {
     const vertexArray = gl.createVertexArray()
     const buffers = [gl.createBuffer(), gl.createBuffer()]
     gl.bindVertexArray(vertexArray)
@@ -90,7 +97,8 @@ export function createGroundRenderer(gl: WebGL2RenderingContext, repaint: () => 
     gl.vertexAttribIPointer(ATTRIBUTES.a_paint, 4, gl.UNSIGNED_BYTE, VERTEX_BYTES, 4)
     gl.bindVertexArray(null)
     return {
-      vertexArray, buffers, fullCount, plainCount: indices.length - fullCount, shown: 0, lastUsed: frame,
+      vertexArray, buffers, fullCount, plainCount: indices.length - fullCount, hasWater, shown: 0,
+      lastUsed: frame,
     }
   }
 
@@ -138,12 +146,15 @@ export function createGroundRenderer(gl: WebGL2RenderingContext, repaint: () => 
 
   return {
     /** Stops downloading, for when the ground is not shown. */
-    pause: () => loader.request([]),
+    pause() {
+      clearTimeout(nextWave)
+      loader.request([])
+    },
 
-    draw({ mapMatrix, centre, opacity, colours, elapsed }: GroundView) {
+    draw({ mapMatrix, centre, opacity, colours, waves, elapsed }: GroundView) {
       frame++
-      // Water only flows while the map is being drawn anyway: an idle map should cost nothing.
-      if (!prefersReducedMotion()) time = (time + elapsed / 1000) % 1000
+      clearTimeout(nextWave)
+      if (!prefersReducedMotion()) time = (time + (elapsed / 1000) * waves.speed) % 1000
       const [x, y] = [centre.x * TILES, centre.y * TILES]
       const wanted = pickTiles(mapMatrix, x, y)
       // A few per frame, as sending a tile to the GPU takes a moment.
@@ -169,11 +180,14 @@ export function createGroundRenderer(gl: WebGL2RenderingContext, repaint: () => 
       gl.uniform3fv(uniforms.colours, colours, 0, SURFACE_COUNT * 2 * 3)
       gl.uniform2f(uniforms.centre, (x - ORIGIN.x) * TILE_METRES, (y - ORIGIN.y) * TILE_METRES)
       gl.uniform1f(uniforms.time, time)
+      // Waves go where the wind blows to. An angle of 0 is east here, and a quarter turn is south.
+      gl.uniform3f(uniforms.waves, waves.height, waves.size, ((waves.wind + 90) * Math.PI) / 180)
 
       // CSS pixels per metre at depth 1
       const pixelScale =
         (Math.hypot(mapMatrix[0], mapMatrix[4]) * MERCATOR_PER_METRE * gl.drawingBufferWidth) / 2 / devicePixelRatio
       const step = prefersReducedMotion() ? 1 : elapsed / APPEAR_MS
+      let showsWaves = false
       for (const { key, matrix, depth, ...place } of wanted) {
         const tile = loaded.get(key)
         if (!tile) continue
@@ -182,6 +196,8 @@ export function createGroundRenderer(gl: WebGL2RenderingContext, repaint: () => 
           tile.shown = Math.min(1, tile.shown + step)
           repaint()
         }
+        // Depth is 0 or less when the tile reaches behind the camera, so it is near.
+        if (tile.hasWater && (depth <= 0 || pixelScale / depth > WAVES_ABOVE / waves.size)) showsWaves = true
         const originX = (place.x - ORIGIN.x) * TILE_METRES
         const originY = (place.y - ORIGIN.y) * TILE_METRES
         const eye = eyePosition(matrix)
@@ -199,10 +215,14 @@ export function createGroundRenderer(gl: WebGL2RenderingContext, repaint: () => 
         }
       }
       gl.bindVertexArray(null)
+      // Keeps the water flowing only where its waves can be seen: any other idle map costs nothing.
+      const isFlowing = waves.height > 0 && waves.speed > 0 && !prefersReducedMotion()
+      if (showsWaves && isFlowing) nextWave = setTimeout(repaint, WAVE_FRAME_MS)
       dropOldTiles()
     },
 
     dispose() {
+      clearTimeout(nextWave)
       loader.dispose()
       for (const tile of loaded.values()) free(tile)
       gl.deleteTexture(patterns ?? null)

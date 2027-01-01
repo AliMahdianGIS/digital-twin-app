@@ -131,7 +131,7 @@ They show in the Realistic view from zoom 14.4, up to 900 m from the map centre 
 - Colours and textures per surface, and the colours of plants in each season: `frontend/src/data/surfaces.ts`
 - Which BGT object gets which surface: `frontend/src/services/ground/classify.ts`
 - Distance: `RADIUS` in `groundRenderer.ts`; a lower value makes the map faster
-- The water only moves while the map does, so that an idle map costs nothing.
+- Waves show on the water from about zoom 17 and keep moving while they are in view. The Waves button opens sliders for their height, length, speed and wind direction (ranges and defaults in `frontend/src/data/waves.ts`), which are remembered too. Everywhere else the water only moves while the map does, so that an idle map costs nothing.
 - Private gardens are made up, as the BGT only knows where they are.
 
 ### Buildings

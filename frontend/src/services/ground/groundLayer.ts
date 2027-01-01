@@ -1,6 +1,7 @@
 import { type CustomLayerInterface, type Map, MercatorCoordinate } from 'maplibre-gl'
 import type { Season } from '../../data/seasons'
 import surfaces, { seasonSurfaces, type SurfaceName } from '../../data/surfaces'
+import type { Waves } from '../../data/waves'
 import { prefersReducedMotion, SEASON_CHANGE_MS } from '../motion'
 import { createGroundRenderer, type GroundRenderer } from './groundRenderer'
 
@@ -14,9 +15,10 @@ const MAX_FRAME_MS = 50 // a slow frame pauses the animation instead of skipping
 export type GroundLayer = CustomLayerInterface & {
   enabled: boolean
   season: Season
+  waves: Waves
 }
 
-export function createGroundLayer(enabled: boolean, season: Season): GroundLayer {
+export function createGroundLayer(enabled: boolean, season: Season, waves: Waves): GroundLayer {
   let map: Map
   let renderer: GroundRenderer | undefined
   let lastFrame = 0
@@ -50,6 +52,7 @@ export function createGroundLayer(enabled: boolean, season: Season): GroundLayer
     renderingMode: '2d',
     enabled,
     season,
+    waves,
 
     onAdd(owner, gl) {
       map = owner
@@ -78,6 +81,7 @@ export function createGroundLayer(enabled: boolean, season: Season): GroundLayer
         centre: MercatorCoordinate.fromLngLat(map.getCenter()),
         opacity: shown * zoomFade,
         colours,
+        waves: this.waves,
         elapsed,
       })
     },

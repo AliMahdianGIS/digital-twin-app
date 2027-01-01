@@ -54,6 +54,7 @@ uniform vec2 u_centre; // of the map, metres
 uniform float u_radius; // metres; further away is the photo
 uniform float u_opacity;
 uniform float u_time; // seconds
+uniform vec3 u_waves; // height, length, direction in radians; the first two are 1 for the sizes in WAVE
 
 in vec2 v_ground;
 in float v_opacity;
@@ -73,23 +74,56 @@ float clouds(vec2 at) {
   return texture(u_textures, vec3(at, CLOUDS)).r;
 }
 
-vec3 water(vec3 base) {
+// Metres between two crests, direction in radians from that of the wind, steepness. Different enough never to line up.
+const int WAVES = 8;
+const vec3 WAVE[WAVES] = vec3[](
+  vec3(5.3, -0.05, 0.05), vec3(3.7, 0.65, 0.06), vec3(2.3, -0.4, 0.08), vec3(1.55, 0.45, 0.09),
+  vec3(1.03, -0.85, 0.09), vec3(0.67, 1.1, 0.09), vec3(0.41, 0.0, 0.08), vec3(0.26, -1.3, 0.07)
+);
+
+/** Slope of the waves, which show once they are some pixels long. */
+vec2 waves(float pixel) {
+  // Bends the crests, or they would be straight lines.
+  vec2 bend = vec2(clouds(v_ground / 53.0), clouds(v_ground.yx / 53.0 + 0.37)) - 0.5;
+  vec2 slope = vec2(0.0);
+  for (int i = 0; i < WAVES; i++) {
+    float size = WAVE[i].x * u_waves.y;
+    float fade = 1.0 - smoothstep(0.12, 0.35, pixel / size);
+    if (fade == 0.0) break; // the next ones are smaller still
+    float angle = WAVE[i].y + u_waves.z;
+    vec2 direction = vec2(cos(angle), sin(angle));
+    // Long waves travel faster. Whole waves per 1000 seconds, as u_time starts again after that.
+    float beat = round(1000.0 * 0.9 / sqrt(size)) / 1000.0;
+    float turns = dot(v_ground + bend * (0.8 + 2.5 * size), direction) / size - u_time * beat;
+    float phase = fract(turns) * ${2 * Math.PI};
+    slope += direction * cos(phase) * exp(sin(phase) - 0.6) * WAVE[i].z * fade; // pointed crests
+  }
+  // Gusts: rough water next to calm water.
+  vec2 drift = round(14.0 * vec2(cos(u_waves.z), sin(u_waves.z))) / 1000.0;
+  float gust = clouds(v_ground / 43.0 - drift * u_time);
+  return slope * u_waves.x * mix(0.45, 1.3, smoothstep(0.35, 0.65, gust));
+}
+
+vec3 water(vec3 base, float pixel) {
   vec3 view = u_eye - vec3(v_ground, 0.0);
   float away = length(view);
   view /= away;
   // Two sheets of ripples that slide over each other, calmer in the distance.
   vec2 drift = vec2(u_time * 0.012, u_time * 0.007);
   vec2 a = v_ground / 17.0 + drift;
-  vec2 b = v_ground.yx / 4.0 - drift * 1.7;
+  vec2 b = v_ground.yx / 4.0 - drift * 2.0;
   const float STEP = 0.012;
   float here = clouds(a) + 0.5 * clouds(b);
   vec2 slope = vec2(
     clouds(a + vec2(STEP, 0.0)) + 0.5 * clouds(b + vec2(0.0, STEP)) - here,
     clouds(a + vec2(0.0, STEP)) + 0.5 * clouds(b + vec2(STEP, 0.0)) - here
   );
-  vec3 normal = normalize(vec3(-slope * 0.9 / (1.0 + away / 400.0), 1.0));
+  vec2 wave = waves(pixel);
+  vec3 normal = normalize(vec3(-slope * 0.9 / (1.0 + away / 400.0) - wave, 1.0));
   float mirror = 0.03 + 0.97 * pow(1.0 - max(dot(normal, view), 0.0), 5.0);
   float glint = pow(max(dot(reflect(-view, normal), SUN), 0.0), 90.0);
+  // From above there is little reflection, so the sides of the waves also catch light.
+  base *= 1.0 + clamp(dot(-wave, SUN.xy) * 2.8, -0.5, 1.1);
   return mix(base, SKY, min(mirror, 0.7)) + vec3(1.0, 0.94, 0.82) * glint * 0.1;
 }
 
@@ -99,7 +133,7 @@ void main() {
   float patches = 0.6 * clouds(v_ground / 61.0) + 0.4 * clouds(v_ground.yx / 17.0);
   vec3 ground = mix(v_colour, v_other_colour, smoothstep(0.35, 0.65, patches));
   if (v_surface == ${names.indexOf('water')}u) {
-    ground = water(ground);
+    ground = water(ground, pixel);
   } else {
     vec2 turned = vec2(dot(v_ground, v_direction), dot(v_ground, vec2(-v_direction.y, v_direction.x)));
     float grey = texture(u_textures, vec3(turned / ${PATTERN_METRES}, v_pattern.x)).r;

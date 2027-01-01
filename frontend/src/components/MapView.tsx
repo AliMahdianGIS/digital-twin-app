@@ -31,7 +31,7 @@ const MapView = () => {
   const { data: trees, error } = useTrees()
 
   useEffect(() => {
-    const { mode, groundVisible, buildingsVisible, treesVisible, season } = useMapStore.getState()
+    const { mode, groundVisible, buildingsVisible, treesVisible, season, waves } = useMapStore.getState()
     const map = new Map({
       container: container.current!,
       style: mapStyles[mode],
@@ -43,7 +43,7 @@ const MapView = () => {
       bearing: -20,
       maxBounds: mapBounds,
     })
-    const ground = createGroundLayer(groundVisible, resolveSeason(season))
+    const ground = createGroundLayer(groundVisible, resolveSeason(season), waves)
     const buildings = createBuildingLayer(buildingsVisible, resolveSeason(season))
     const layer = createTreeLayer(treesVisible, resolveSeason(season))
     treeLayer.current = layer
@@ -64,6 +64,7 @@ const MapView = () => {
         map.setStyle(mapStyles[state.mode], { diff: false })
       }
       ground.enabled = state.groundVisible
+      ground.waves = state.waves
       buildings.enabled = state.buildingsVisible
       layer.enabled = state.treesVisible
       if (state.season !== previous.season) {
