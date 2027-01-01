@@ -1,0 +1,57 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+A 3D map of Amsterdam: Django 5.2 + PostGIS backend, React 19 + TypeScript + Vite + Tailwind 4 + MapLibre GL 6 frontend. `README.md` covers setup and how seasons and species work. `FEATURES.md` mostly analyses the reference site ovnl.app and holds the roadmap; most of what it describes is not built here, so check the code. The interface is English only.
+
+## Commands
+
+The database and backend run in Docker (GeoDjango needs GDAL); the frontend runs on the host.
+
+```bash
+# From the repository root
+docker compose up -d                 # backend on :8000, PostGIS on :5433; migrates on start
+docker compose up -d --build         # after changing backend/requirements.txt
+docker compose exec backend python manage.py import_trees     # fill or refresh the trees, 1-2 minutes
+docker compose exec backend python manage.py makemigrations
+docker compose exec backend python manage.py test             # all backend tests
+docker compose exec backend python manage.py test core.tests.TreesApiTests.test_binary_layout   # one test
+
+# From frontend/
+npm run dev      # http://127.0.0.1:5173, proxies /api to Django
+npm run build    # type check (tsc -b) and bundle
+npm run lint     # oxlint
+```
+
+The frontend has no tests. All Docker files are development only.
+
+## Architecture
+
+### Tree data, from register to screen
+
+1. `import_trees` downloads the city's CSV, works out each tree's `kind` (colours through the year) and `form` (shape, leaves, bark) with the rules in `backend/core/species.py`, and replaces the whole `Tree` table in one transaction.
+2. `/api/trees/` (`backend/core/views.py`) sends all trees at once in a custom binary format, sorted by a 64 x 64 grid.
+3. `useTrees` fetches it once per visit. `decodeTrees.ts` finds the runs of trees per grid cell, and the same buffer goes to the GPU unchanged.
+4. `services/trees/` draws it: `treeLayer.ts` (MapLibre custom layer, animations) → `treeRenderer.ts` (WebGL2 instancing, picks visible cells, near/far models) → `treeShaders.ts`. `treeModel.ts` and `treePictures.ts` generate the models and textures in code; there are no asset files.
+
+### Things that must change together
+
+- **Kinds and forms** are numbered by position: `TreeKind`/`TreeForm` in `species.py` match the array order in `frontend/src/data/treeKinds.ts` and `treeForms.ts`. Only add at the end of both, up to number 15 (they share one byte). A new kind also needs a look in every season in `data/seasons.ts`.
+- **Species rules**: the first match wins, so exceptions go before their genus. Run `import_trees` again after changing them, since the results are stored in the table.
+- **Binary format**: the view and its docstring, `decodeTrees.ts` (including the grid constants), the attributes in `treeRenderer.ts` and the decoding in `treeShaders.ts`.
+- **Map area**: `MAP_BOUNDS` in `views.py` and `maxBounds` in `MapView.tsx`.
+- After changing the format or the area, raise the version in `trees_etag`, or browsers keep using their cached copy.
+
+### Map and state
+
+- `MapView.tsx` creates the map once; React never re-renders it. It subscribes to the Zustand store (`store.ts`) and applies changes to the map directly. Buttons only change the store.
+- Switching base map calls `setStyle`, which removes custom layers, so they are added again on `style.load`. Keep `diff: false`, or that event may not fire.
+- Trees and season tints belong to the Realistic view only, recognised by its `aerial` source.
+- Backend data goes through `services/api-client.ts` and a React Query hook in `hooks/`; components never fetch by themselves. `services/` contains no React.
+
+### WebGL constraints
+
+- Every form must have the same number of cards, so that a grid cell needs only two draw calls (shadows, trees) whatever its species.
+- MapLibre shares the GL context and leaves pixel-store settings changed; call `resetPixelStore` before uploading textures.
+- In the vertex shader, assign `v_colour` once. Overwriting it in an `if` turns branches magenta on older Intel graphics.
+- Animations respect `prefersReducedMotion()` in `services/motion.ts`.
