@@ -28,6 +28,18 @@ export function toPositionSteps(
   return result
 }
 
+/** Where the camera is, in the units the matrix takes: the one point without a place on the screen. */
+export function eyePosition(m: Float64Array): [number, number, number] {
+  // There, x, y and w on the screen are all 0. Solved with Cramer's rule.
+  const column = (i: number) => [m[i], m[i + 1], m[i + 3]]
+  const det = (a: number[], b: number[], c: number[]) =>
+    a[0] * (b[1] * c[2] - b[2] * c[1]) - b[0] * (a[1] * c[2] - a[2] * c[1]) + c[0] * (a[1] * b[2] - a[2] * b[1])
+  const [x, y, z] = [column(0), column(4), column(8)]
+  const t = column(12).map((value) => -value)
+  const all = det(x, y, z)
+  return [det(t, y, z) / all, det(x, t, z) / all, det(x, y, t) / all]
+}
+
 /** Distance from the camera to a box of this height (metres), or null when it is outside the view. */
 export function boxDepth(m: Float64Array, [x0, y0, x1, y1]: Box, height: number) {
   // A box is outside when all 8 corners are beyond the same edge of the view.

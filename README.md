@@ -1,7 +1,7 @@
 # Digital Twin Amsterdam
 
 A live 3D map of Amsterdam, inspired by [ovnl.app](https://ovnl.app/).
-Currently: a Django backend with a PostGIS database and a React frontend showing a 3D MapLibre map of Amsterdam with its buildings and registered trees.
+Currently: a Django backend with a PostGIS database and a React frontend showing a 3D MapLibre map of Amsterdam with its streets, parks, water, buildings and registered trees.
 
 See [FEATURES.md](FEATURES.md) for the full feature reference.
 
@@ -21,13 +21,13 @@ In `frontend/src/`:
 ```
 main.tsx      Providers: React Query and React Router
 routes.tsx    Which page belongs to which URL
-store.ts      Zustand store with the choices made in the interface (map style, season, buildings and trees on/off)
+store.ts      Zustand store with the choices made in the interface (map style, season, streets, buildings and trees on/off)
 pages/        One component per route, shown inside Layout; pages only arrange components
 components/   Everything on screen; reads the store and the hooks directly, one component per file
 hooks/        One React Query hook per backend resource, such as useTrees
-services/     Code without React: api-client.ts (Axios), season.ts (calendar), buildings/ and trees/ (WebGL drawing)
+services/     Code without React: api-client.ts (Axios), season.ts (calendar), ground/, buildings/ and trees/ (WebGL drawing)
 entities/     Types of the data from the backend
-data/         Fixed data, such as the base map styles, the kinds and forms of trees and the look of each season
+data/         Fixed data, such as the base map styles, the surfaces of the ground, the kinds and forms of trees and the look of each season
 ```
 
 Backend data goes through `services/api-client.ts` and a hook in `hooks/`; components never fetch by themselves.
@@ -120,6 +120,19 @@ All blossom trees bloom together in spring, although in reality they take turns 
 
 A crown is made of loose clumps of small leaves, lit from the south-east, with a soft shadow on the ground.
 All forms have the same number of triangles and share one texture and the same two draw calls per group of trees (shadows and trees), so more variety does not make the map slower.
+
+### Streets, parks and water
+
+Every road, pavement, cycle path, lawn and canal, from the BGT, the national large-scale map. Each gets its own surface: asphalt, clinker bricks, paving slabs, red cycle paths, grass, shrubs, water and so on, with kerbs, quays and rails.
+They show in the Realistic view from zoom 14.4, up to 900 m from the map centre (450 m on phones), and fade into the aerial photo beyond that. The Streets button turns them on and off, and the choice is remembered.
+
+- The browser loads the tiles straight from PDOK; the backend is not involved.
+- Drawing: `frontend/src/services/ground/` (custom WebGL2 layer)
+- Colours and textures per surface, and the colours of plants in each season: `frontend/src/data/surfaces.ts`
+- Which BGT object gets which surface: `frontend/src/services/ground/classify.ts`
+- Distance: `RADIUS` in `groundRenderer.ts`; a lower value makes the map faster
+- The water only moves while the map does, so that an idle map costs nothing.
+- Private gardens are made up, as the BGT only knows where they are.
 
 ### Buildings
 

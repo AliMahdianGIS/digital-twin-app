@@ -9,6 +9,7 @@ import mapStyles from '../data/mapStyles'
 import seasons, { type GroundLook } from '../data/seasons'
 import useTrees from '../hooks/useTrees'
 import { createBuildingLayer } from '../services/buildings/buildingLayer'
+import { createGroundLayer } from '../services/ground/groundLayer'
 import { resolveSeason } from '../services/season'
 import { createTreeLayer, type TreeLayer } from '../services/trees/treeLayer'
 import useMapStore from '../store'
@@ -30,7 +31,7 @@ const MapView = () => {
   const { data: trees, error } = useTrees()
 
   useEffect(() => {
-    const { mode, buildingsVisible, treesVisible, season } = useMapStore.getState()
+    const { mode, groundVisible, buildingsVisible, treesVisible, season } = useMapStore.getState()
     const map = new Map({
       container: container.current!,
       style: mapStyles[mode],
@@ -41,6 +42,7 @@ const MapView = () => {
       bearing: -20,
       maxBounds: mapBounds,
     })
+    const ground = createGroundLayer(groundVisible, resolveSeason(season))
     const buildings = createBuildingLayer(buildingsVisible, resolveSeason(season))
     const layer = createTreeLayer(treesVisible, resolveSeason(season))
     treeLayer.current = layer
@@ -49,7 +51,8 @@ const MapView = () => {
     map.on('style.load', () => {
       if (!map.getSource('aerial')) return
       setGroundLook(map, seasons[layer.season].ground)
-      // Buildings first: the soft edges of leaves blend with what is already drawn.
+      // The ground goes under everything. Buildings before trees: the soft edges of leaves blend with what is already drawn.
+      map.addLayer(ground)
       map.addLayer(buildings)
       map.addLayer(layer)
     })
@@ -58,11 +61,13 @@ const MapView = () => {
         // Without diff: false, MapLibre may patch the old style and never fire style.load.
         map.setStyle(mapStyles[state.mode], { diff: false })
       }
+      ground.enabled = state.groundVisible
       buildings.enabled = state.buildingsVisible
       layer.enabled = state.treesVisible
       if (state.season !== previous.season) {
         layer.season = resolveSeason(state.season)
         buildings.season = layer.season
+        ground.season = layer.season
         setGroundLook(map, seasons[layer.season].ground)
       }
       map.triggerRepaint()

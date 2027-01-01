@@ -42,7 +42,16 @@ No backend: the browser loads 3D Tiles (glTF with meshopt compression) from `dat
 2. `roofPhotos.ts` keeps the PDOK photo around the map centre in one texture, a layer per zoom level.
 3. `buildingLayer.ts` (MapLibre custom layer) → `buildingRenderer.ts` (picks tiles and blocks, GPU memory) → `buildingShaders.ts`, with two programs: near, which draws windows, doors and roof tiles from those measurements, and far, with one colour per face. Shared colour code goes in `colourSource`, or the change from near to far shows. The photo only colours roof faces and shows through on large roofs.
 
-`camera.ts` and `webgl.ts` in `services/` are shared with the trees.
+`camera.ts` and `webgl.ts` in `services/` are shared with the trees and the ground.
+
+### Ground (streets, parks, water), from BGT to screen
+
+No backend: the browser loads vector tiles of the BGT, the national large-scale map, from PDOK. They exist at zoom 17 only, so the ground is drawn up to `RADIUS` from the map centre and fades into the aerial photo. In `services/ground/`:
+
+1. `groundLoader.ts` downloads the tiles and `groundWorker.ts` runs `readGround.ts`, which makes one flat mesh per tile. `classify.ts` turns the Dutch BGT properties into a surface from `data/surfaces.ts`.
+2. There is no depth: triangles are in painting order (`PAINT`, per BGT level, so bridges cover water). Kerbs, quays and the shade along buildings are strips around a polygon, partly covered by what is painted later.
+3. `groundLayer.ts` (MapLibre custom layer) → `groundRenderer.ts` → `groundShaders.ts`. `groundPatterns.ts` draws the textures in code, in the worker because it is slow.
+4. Footprints of buildings are left open, so the photo shows there when buildings are off.
 
 ### Things that must change together
 
@@ -51,6 +60,7 @@ No backend: the browser loads 3D Tiles (glTF with meshopt compression) from `dat
 - **Binary format**: the view and its docstring, `decodeTrees.ts` (including the grid constants), the attributes in `treeRenderer.ts` and the decoding in `treeShaders.ts`.
 - **Map area**: `MAP_BOUNDS` in `views.py` and `frontend/src/data/mapBounds.ts`.
 - **Building vertices**: the layout at `VERTEX_BYTES` in `readTile.ts` and the attributes in `buildingRenderer.ts`. The table of walls and roofs: `faceTable.ts`, `findWalls.ts`, `findRoofs.ts` and the vertex shader.
+- **Ground vertices**: the layout at `VERTEX_BYTES` in `readGround.ts` and the attributes in `groundRenderer.ts`.
 - **Ground tint**: `tint` in `buildingShaders.ts` repeats MapLibre's raster sums for the properties in `GroundLook`.
 - After changing the format or the area, raise the version in `trees_etag`, or browsers keep using their cached copy.
 
@@ -58,8 +68,8 @@ No backend: the browser loads 3D Tiles (glTF with meshopt compression) from `dat
 
 - `MapView.tsx` creates the map once; React never re-renders it. It subscribes to the Zustand store (`store.ts`) and applies changes to the map directly. Buttons only change the store.
 - Switching base map calls `setStyle`, which removes custom layers, so they are added again on `style.load`. Keep `diff: false`, or that event may not fire.
-- Buildings are added before the trees, because the edges of leaves blend with what is already drawn.
-- Buildings, trees and season tints belong to the Realistic view only, recognised by its `aerial` source.
+- The ground is added first, under everything. Buildings are added before the trees, because the edges of leaves blend with what is already drawn.
+- The ground, buildings, trees and season tints belong to the Realistic view only, recognised by its `aerial` source.
 - Backend data goes through `services/api-client.ts` and a React Query hook in `hooks/`; components never fetch by themselves. `services/` contains no React.
 
 ### WebGL constraints

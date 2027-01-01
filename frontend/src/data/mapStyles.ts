@@ -18,7 +18,7 @@ const realisticStyle: StyleSpecification = {
       tileSize: 256,
       maxzoom: 19,
       attribution:
-        '© <a href="https://www.pdok.nl/">PDOK</a> Luchtfoto | Buildings: <a href="https://docs.3dbag.nl/en/copyright">© 3DBAG by tudelft3d and 3DGI</a> | Trees: <a href="https://data.amsterdam.nl/">Gemeente Amsterdam</a>',
+        '© <a href="https://www.pdok.nl/">PDOK</a> Luchtfoto | Streets: BGT (PDOK) | Buildings: <a href="https://docs.3dbag.nl/en/copyright">© 3DBAG by tudelft3d and 3DGI</a> | Trees: <a href="https://data.amsterdam.nl/">Gemeente Amsterdam</a>',
     },
   },
   layers: [{ id: 'aerial', type: 'raster', source: 'aerial' }],

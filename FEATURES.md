@@ -40,7 +40,7 @@ Analysed 2026-12-27 from its public page and JavaScript bundles.
 
 ## 3. 3D city and scenery
 
-- 3D buildings (3DBAG), aerial photo ground, BGT streets
+- 3D buildings (3DBAG), aerial photo ground, BGT streets (the last done here too: `frontend/src/services/ground/`)
 - Track heights (ProRail), roundabouts (NWB), windmills and landmarks (Kadaster TOP10NL)
 - Trees (BGT street trees + ANK/RIVM woodland; details in section 8), zebra crossings and give-way signs (OSM)
 - Parked cars traced from aerial photos (not live)

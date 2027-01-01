@@ -1,6 +1,7 @@
 import useMapStore from '../store'
 import BuildingsToggle from './BuildingsToggle'
 import ButtonGroup from './ButtonGroup'
+import GroundToggle from './GroundToggle'
 import TreesToggle from './TreesToggle'
 
 /** These layers belong to the realistic view, so the buttons only show there. */
@@ -11,6 +12,7 @@ const LayerToggles = () => {
 
   return (
     <ButtonGroup label="Map layers">
+      <GroundToggle />
       <BuildingsToggle />
       <TreesToggle />
     </ButtonGroup>
